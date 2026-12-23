@@ -1,0 +1,46 @@
+# Path to Olympus web beta (`/play`)
+
+A web version of the game for invited testers. It's a static page: no build step, no server of its own.
+Every action goes to the Supabase `game` function, the same one the iPhone app uses, so one account
+shows the same progress on the web and on iPhone. The page keeps no progress itself; it only stores the
+sign-in session, an unfinished Walk the Path session and the background choice in the browser.
+
+## Files
+
+| Path | What it is |
+| --- | --- |
+| `index.html`, `css/app.css` | The page and its look: one screen per tab, only lists scroll |
+| `js/app.js` | The screens and actions |
+| `js/model.js` | Pure helpers between the server's replies and the screens (tested) |
+| `js/decay.js` | Muscle decay colors: green 0 to 4 days, fade from 5, gold 6, amber 8, red 10, never trained red |
+| `js/api.js`, `js/config.js` | Sign-in and calls to the game function. The key in `config.js` is Supabase's publishable key, meant for client apps |
+| `js/rules.mjs` | An exact copy of the server's `rules.mjs` (RULES_VERSION 2). Never edit it here |
+| `vendor/supabase.js` | `@supabase/supabase-js` 2.121.0, bundled with esbuild 0.28.2 |
+| `img/` | App icon sizes and the four free general marble backgrounds |
+| `test/` | Logic tests: `npm test` (Node 22) |
+| `tools/check-rules.mjs` | Checks that `js/rules.mjs` matches a copy of the server's file |
+
+## Keeping the rules in step
+
+When the server's rules change, copy the deployed `rules.mjs` over `js/rules.mjs`, then run
+`node tools/check-rules.mjs path/to/server/rules.mjs`. The iPhone app, the server and this page
+must all carry the same `RULES_VERSION`. Once the server adds `rulesVersion` to its replies, the page
+stops logging and asks for a refresh when the numbers differ.
+
+## Supabase settings this page needs (not done yet)
+
+1. **Redirect URL:** add `https://path2olympus.com/play/` to Authentication > URL Configuration > Redirect URLs,
+   so the emailed link and Sign in with Apple can come back to the page.
+2. **Emailed code:** the Magic Link email template needs `{{ .Token }}` in it for a 6-digit code to appear.
+   Without it, testers can still use the link in the email, on the same device.
+3. **New accounts:** the page signs in existing accounts only (`ALLOW_NEW_ACCOUNTS = false` in `config.js`)
+   until the server has its tester list.
+4. **Sign in with Apple on the web:** needs a Services ID, a signing key and a client secret made in the
+   Apple Developer account, renewed every six months. See
+   https://supabase.com/docs/guides/auth/social-login/auth-apple
+
+## Not in this version
+
+God backgrounds and the shop (the server has no background items yet), the last set's difficulty
+(the server stores one difficulty per exercise), recovery activities (the database has no recovery area),
+group workouts, Apple Watch and Health data, and working offline.
