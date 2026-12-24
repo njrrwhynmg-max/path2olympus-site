@@ -71,7 +71,7 @@ let passed = 0; const ok = (name) => { passed++; console.log('ok -', name); };
   assert.match(t.$('#app').textContent, /Email me a sign-in code/);
   t.$('input[name=email]').value = 'tester@example.com';
   t.$('form[data-form=email]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick(); await t.tick();
-  assert.equal(t.w.__otp.email, 'tester@example.com'); assert.equal(t.w.__otp.options.shouldCreateUser, false);
+  assert.equal(t.w.__otp.email, 'tester@example.com'); assert.equal(t.w.__otp.options.shouldCreateUser, true);
   t.$('input[name=code]').value = '123456';
   t.$('form[data-form=code]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick(); await t.tick(); await t.tick();
   assert.deepEqual(JSON.parse(JSON.stringify(t.w.__verify)), { email: 'tester@example.com', token: '123456', type: 'email' });

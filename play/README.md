@@ -1,6 +1,6 @@
 # Path to Olympus web beta (`/play`)
 
-A web version of the game for invited testers. It's a static page: no build step, no server of its own.
+A web version of the game, open to anyone with the link. It's a static page: no build step, no server of its own.
 Every action goes to the Supabase `game` function, the same one the iPhone app uses, so one account
 shows the same progress on the web and on iPhone. The page keeps no progress itself; it only stores the
 sign-in session, an unfinished Walk the Path session and the background choice in the browser.
@@ -33,8 +33,10 @@ stops logging and asks for a refresh when the numbers differ.
    so the emailed link and Sign in with Apple can come back to the page.
 2. **Emailed code:** the Magic Link email template needs `{{ .Token }}` in it for a 6-digit code to appear.
    Without it, testers can still use the link in the email, on the same device.
-3. **New accounts:** the page signs in existing accounts only (`ALLOW_NEW_ACCOUNTS = false` in `config.js`)
-   until the server has its tester list.
+3. **New accounts:** open (`ALLOW_NEW_ACCOUNTS = true` in `config.js`). Supabase's built-in email service only
+   sends to the project's team and only 2 emails an hour, so public email sign-in needs a custom SMTP provider
+   (https://supabase.com/docs/guides/auth/auth-smtp). Turning on Supabase's CAPTCHA protection helps against
+   fake sign-ups (https://supabase.com/docs/guides/auth/auth-captcha); the page would then need the CAPTCHA widget.
 4. **Sign in with Apple on the web:** needs a Services ID, a signing key and a client secret made in the
    Apple Developer account, renewed every six months. See
    https://supabase.com/docs/guides/auth/social-login/auth-apple

@@ -34,7 +34,8 @@ export const onAuth = (fn) => sb.auth.onAuthStateChange((_e, session) => fn(sess
 
 function friendlyAuth(e) {
   const m = String(e.message || '');
-  if (/signups not allowed|user not found/i.test(m)) return 'The web beta is invite-only. Sign in with the email you use on iPhone.';
+  if (/signups not allowed|user not found/i.test(m)) return 'New accounts are paused right now. Sign in with the email you use on iPhone.';
+  if (/not authorized/i.test(m)) return 'We can’t send sign-in emails to that address yet. Try Sign in with Apple.';
   if (/expired|invalid/i.test(m)) return 'That code didn’t work. Ask for a new one.';
   if (/rate|too many/i.test(m)) return 'Too many tries. Wait a minute and try again.';
   return m || 'Sign-in didn’t work. Try again.';

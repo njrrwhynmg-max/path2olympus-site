@@ -94,8 +94,8 @@ function signinScreen() {
   return `<div class="signin card stack">
     <img class="logo" src="img/icon-180.png" alt="">
     <h1 class="center">Path to Olympus</h1>
-    <p class="center muted small">Web beta · invite only</p>
-    <p class="banner">Use the same way you signed in on iPhone, so you land on the same account.</p>
+    <p class="center muted small">Web beta · free to try</p>
+    <p class="banner">Already play on iPhone? Sign in the same way you did there, so you land on the same account.</p>
     ${form}
     <div class="center muted small">or</div>
     <button class="wide" data-act="apple" ${S.busy ? 'disabled' : ''}>Sign in with Apple</button>
@@ -291,7 +291,13 @@ function confirmSheet(html, okLabel, danger) {
 }
 
 // ---------- actions ----------
-async function loadState() { take(await game('state')); }
+async function loadState() {
+  take(await game('state'));
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (S.view && !S.view.player.tz && here) {
+    try { take(await game('profile', { tz: here })); } catch { /* the Me tab still offers it */ }
+  }
+}
 
 function draftAt(where, i) { return where === 'live' ? S.live.current : S.log.drafts[i]; }
 function setDraft(where, i, d) { if (where === 'live') { S.live.current = d; saveLive(); } else S.log.drafts[i] = d; }
