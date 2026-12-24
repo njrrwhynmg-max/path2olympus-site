@@ -3,6 +3,7 @@
 import * as R from './rules.mjs';
 import * as M from './model.js';
 import { decayColor, decayLabel } from './decay.js';
+import { EMAIL_SIGNIN, APPLE_SIGNIN } from './config.js';
 import { game, sendCode, verifyCode, signInWithApple, signOut, currentSession, onAuth, rulesMismatch, ApiError } from './api.js';
 
 const $app = document.getElementById('app');
@@ -91,14 +92,15 @@ function signinScreen() {
         <button class="primary wide" ${S.busy ? 'disabled' : ''}>Sign in</button>
         <button type="button" class="link" data-act="back-email">Use a different email</button>
       </form>`;
+  const apple = `<button class="${EMAIL_SIGNIN ? '' : 'primary '}wide" data-act="apple" ${S.busy ? 'disabled' : ''}>Sign in with Apple</button>`;
   return `<div class="signin card stack">
     <img class="logo" src="img/icon-180.png" alt="">
     <h1 class="center">Path to Olympus</h1>
     <p class="center muted small">Web beta · free to try</p>
-    <p class="banner">Already play on iPhone? Sign in the same way you did there, so you land on the same account.</p>
-    ${form}
-    <div class="center muted small">or</div>
-    <button class="wide" data-act="apple" ${S.busy ? 'disabled' : ''}>Sign in with Apple</button>
+    ${EMAIL_SIGNIN ? `<p class="banner">Already play on iPhone? Sign in the same way you did there, so you land on the same account.</p>
+    ${form}${APPLE_SIGNIN ? `<div class="center muted small">or</div>${apple}` : ''}`
+    : `<p class="banner">Sign in with your Apple account. Already play on iPhone with Apple? You'll land on the same account.</p>${apple}
+    <p class="center small muted">No Apple account? Sign-in by email is coming later.</p>`}
     <p class="center small"><a href="/support.html">Help</a> · <a href="/privacy.html">Privacy</a></p>
   </div>`;
 }

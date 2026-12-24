@@ -31,7 +31,7 @@ stops logging and asks for a refresh when the numbers differ.
 
 1. **Redirect URL:** add `https://path2olympus.com/play/` to Authentication > URL Configuration > Redirect URLs,
    so the emailed link and Sign in with Apple can come back to the page.
-2. **Emailed code:** the Magic Link email template needs `{{ .Token }}` in it for a 6-digit code to appear.
+2. **Emailed code (off for now, `EMAIL_SIGNIN = false`):** the Magic Link email template needs `{{ .Token }}` in it for a 6-digit code to appear.
    Without it, testers can still use the link in the email, on the same device.
 3. **New accounts:** open (`ALLOW_NEW_ACCOUNTS = true` in `config.js`). Supabase's built-in email service only
    sends to the project's team and only 2 emails an hour, so public email sign-in needs a custom SMTP provider

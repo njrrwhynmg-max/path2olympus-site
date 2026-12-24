@@ -66,18 +66,15 @@ async function boot({ signedIn = true } = {}) {
 
 let passed = 0; const ok = (name) => { passed++; console.log('ok -', name); };
 
-{ // sign-in by emailed code
+{ // sign-in: Apple only for now
   const t = await boot({ signedIn: false });
-  assert.match(t.$('#app').textContent, /Email me a sign-in code/);
-  t.$('input[name=email]').value = 'tester@example.com';
-  t.$('form[data-form=email]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick(); await t.tick();
-  assert.equal(t.w.__otp.email, 'tester@example.com'); assert.equal(t.w.__otp.options.shouldCreateUser, true);
-  t.$('input[name=code]').value = '123456';
-  t.$('form[data-form=code]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick(); await t.tick(); await t.tick();
-  assert.deepEqual(JSON.parse(JSON.stringify(t.w.__verify)), { email: 'tester@example.com', token: '123456', type: 'email' });
-  assert.match(t.$('#app').textContent, /Level 1/);
-  assert.equal(t.srv.calls.filter((c) => c.action === 'state').length, 1, 'state loaded once after sign-in');
-  ok('emailed code signs in and loads the account from the server');
+  assert.ok(!t.$('form[data-form=email]'), 'no email form while email sign-in is off');
+  const apple = t.btn('Sign in with Apple'); assert.ok(apple);
+  await t.click(apple);
+  assert.equal(t.w.__oauth.provider, 'apple');
+  assert.equal(t.w.__oauth.options.redirectTo, 'https://path2olympus.com/play/');
+  assert.equal(t.srv.calls.length, 0, 'nothing is sent to the game server before sign-in');
+  ok('the sign-in screen offers Sign in with Apple only, returning to /play/');
 }
 
 const t = await boot();
