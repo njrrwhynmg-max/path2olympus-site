@@ -23,6 +23,12 @@
   strong{color:#f4ecd8}
   .contact{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:24px 0 8px}
   .contact a{font-size:19px;font-weight:600}
+  .actions{display:flex;flex-wrap:wrap;gap:12px;margin:26px 0 8px}
+  .btn{display:inline-block;text-decoration:none;font-weight:600;font-size:17px;border-radius:12px;padding:13px 20px;border:1px solid var(--accent)}
+  .btn.primary{background:var(--accent);color:#1a1610}
+  .btn.secondary{color:var(--accent)}
+  .btn[hidden]{display:none}
+  .note{color:var(--muted);font-size:14px;margin:6px 0 0}
   footer{margin-top:48px;padding-top:22px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
   @media (max-width:520px){h1{font-size:28px}.wrap{padding:40px 0 64px}}
 </style>
@@ -34,6 +40,11 @@
     <h1>Path to Olympus</h1>
   </header>
   <p class="lead">A fitness app that turns your workouts into a climb up the Greek pantheon.</p>
+  <div class="actions">
+    <a class="btn primary" href="https://testflight.apple.com/join/9tEnEd6S">Join the beta</a>
+    <a class="btn secondary" href="https://discord.gg/qbEnUGdKfH">Join the community</a>
+  </div>
+  <p class="note">The beta runs on iPhone through Apple's TestFlight app. The community is on Discord.</p>
   <ul>
     <li><a href="/support.html">Support</a></li>
     <li><a href="/privacy.html">Privacy Policy</a></li>
