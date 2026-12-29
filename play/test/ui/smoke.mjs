@@ -10,7 +10,8 @@ const out = await build({ entryPoints: [path.join(PLAY, 'js/app.js')], bundle: t
   plugins: [{ name: 'fake', setup(b) { b.onResolve({ filter: /vendor\/supabase\.js$/ }, () => ({ path: fake })); } }] });
 const code = out.outputFiles[0].text;
 
-async function boot({ signedIn = true } = {}) {
+// storesSide: false is today's server, which ignores an entry's side. true is the server after the side change.
+async function boot({ signedIn = true, storesSide = false } = {}) {
   const html = (await import('node:fs')).readFileSync(path.join(PLAY, 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/, '');
   const dom = new JSDOM(html, { url: 'https://path2olympus.com/play/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
@@ -32,7 +33,8 @@ async function boot({ signedIn = true } = {}) {
         const ls = body.liveSessionId && srv.live[body.liveSessionId];
         const liveBonus = !!ls && (Date.now() - Date.parse(ls)) / 60000 >= R.LIVE_MIN_MINUTES;
         const banked = R.bankSession(body.entries, srv.workouts, srv.player.god, body.day, today, { live: body.liveSessionId, liveBonus });
-        banked.forEach((x, i) => { x.id = 'w' + (++srv.n); x.t = Date.now() + i; x.ok = []; x.cid = body.entries[i].cid; });
+        banked.forEach((x, i) => { x.id = 'w' + (++srv.n); x.t = Date.now() + i; x.ok = []; x.cid = body.entries[i].cid;
+          if (storesSide && body.entries[i].side) x.side = body.entries[i].side; });
         srv.workouts.push(...banked);
         return ok({ xp: banked.reduce((s, x) => s + x.xp, 0), ...pub() });
       }
@@ -101,7 +103,7 @@ const preview = +saveBtn.textContent.match(/about (\d+)/)[1];
 await t.click(saveBtn); await t.tick();
 const log = t.srv.calls.find((c) => c.action === 'log');
 assert.equal(log.day, t.today); assert.equal(log.entries.length, 2);
-assert.deepEqual(JSON.parse(JSON.stringify({ ...log.entries[0], cid: "x" })), { area: 'lower', activity: 'Machines', effort: 3, cid: 'x', exercise: 'Leg press', sets: 2, reps: 10, weight: 140 });
+assert.deepEqual(JSON.parse(JSON.stringify({ ...log.entries[0], cid: "x" })), { area: 'lower', activity: 'Machines', effort: 3, cid: 'x', exercise: 'Leg press', sets: 2, reps: 10, weight: 140, side: 'both' });
 assert.match(log.entries[0].cid, /^[0-9a-f-]{36}$/);
 assert.equal(t.srv.workouts.length, 2);
 assert.equal(t.srv.workouts.reduce((s, x) => s + x.xp, 0), preview, 'preview equals what the server banked');
@@ -184,5 +186,55 @@ await t.click(t.$('[data-tab=home]'));
 await t.click(t.$('[data-tab=me]'));
 assert.ok(!t.$('#app img[src=x]'), 'no injected element');
 ok('names from the server are shown as text, not HTML');
+
+// Both sides / One side, against today's server and the server after the side change
+for (const storesSide of [false, true]) {
+  const t = await boot({ storesSide });
+  const sideBtn = (v) => t.$(`[data-act=side][data-v=${v}]`);
+  const pressed = (v) => sideBtn(v).getAttribute('aria-pressed') === 'true';
+  const text = () => t.$('#app').textContent;
+  await t.click(t.$('[data-tab=log]'));
+  await t.click(t.btn('Add activity'));
+  await t.change(t.$('select[data-f=area]'), 'lower');
+  await t.change(t.$('select[data-f=exercise]'), 'Leg press');
+  assert.ok(pressed('both'), 'starts on both sides');
+  await t.change(t.$('select[data-f=activity]'), 'Free weights'); // Squat
+  assert.ok(!sideBtn('one'), 'no switch on exercises that need both sides');
+  await t.change(t.$('select[data-f=activity]'), 'Machines');
+  await t.click(sideBtn('one'));
+  assert.ok(pressed('one') && !pressed('both')); assert.match(text(), /each side does/);
+  await t.change(t.$('input[data-f=weight][data-j="0"]'), '70');
+  assert.ok(pressed('one'), 'the choice survives editing a set');
+  await t.click(t.btn('Save')); await t.tick();
+  const sent = t.srv.calls.filter((c) => c.action === 'log').pop();
+  assert.equal(sent.entries[0].side, 'one');
+  assert.match(text(), /Leg press · 1×10 @ 70 lb each side/);
+  const note = /saved on this device only/.test(t.$('#toast').textContent);
+  const kept = JSON.parse(t.w.localStorage.getItem('p2o.web.sides') || '{}');
+  assert.equal(note, !storesSide); assert.deepEqual(Object.values(kept), storesSide ? [] : ['one']);
+
+  // Walk the Path starts on one side now, and flipping goes back to both sides without the one-side weight
+  await t.click(t.$('[data-tab=walk]'));
+  await t.click(t.btn('Start a session'));
+  await t.click(t.btn('Pick another exercise'));
+  await t.change(t.$('select[data-f=area]'), 'lower');
+  assert.equal(t.$('select[data-f=exercise]').value, 'Leg press');
+  assert.ok(pressed('one')); assert.equal(t.$('input[data-f=weight]').value, '70');
+  await t.click(sideBtn('both'));
+  assert.equal(t.$('input[data-f=weight]').value, '0');
+  await t.click(sideBtn('one'));
+  assert.equal(t.$('input[data-f=weight]').value, '70'); assert.match(text(), /Last time .*70 lb each side/);
+  await t.click(t.btn('Done with this exercise'));
+  assert.match(text(), /1×10 @ 70 lb each side/);
+  await t.click(t.btn('Finish and save')); await t.tick();
+  assert.equal(t.srv.calls.filter((c) => c.action === 'log').pop().entries[0].side, 'one');
+  assert.equal((text().match(/each side/g) || []).length, 2, 'both workouts read "each side" on Home');
+
+  // Deleting forgets what this device kept
+  const n = Object.keys(JSON.parse(t.w.localStorage.getItem('p2o.web.sides') || '{}')).length;
+  await t.click(t.$('[data-act=delete]')); assert.match(t.$('#modal').textContent, /each side/); await t.confirmYes(); await t.tick();
+  assert.equal(Object.keys(JSON.parse(t.w.localStorage.getItem('p2o.web.sides') || '{}')).length, storesSide ? 0 : n - 1);
+  ok(`the one-side switch works in the log and Walk the Path (server ${storesSide ? 'stores' : 'ignores'} the side)`);
+}
 
 console.log(`\n${passed} UI checks passed`);

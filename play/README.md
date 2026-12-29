@@ -12,6 +12,7 @@ sign-in session, an unfinished Walk the Path session and the background choice i
 | `index.html`, `css/app.css` | The page and its look: one screen per tab, only lists scroll |
 | `js/app.js` | The screens and actions |
 | `js/model.js` | Pure helpers between the server's replies and the screens (tested) |
+| `js/sides.js` | The Both sides / One side switch: which exercises have it, and keeping the choice until the server stores it |
 | `js/decay.js` | Muscle decay colors: green 0 to 4 days, fade from 5, gold 6, amber 8, red 10, never trained red |
 | `js/api.js`, `js/config.js` | Sign-in and calls to the game function. The key in `config.js` is Supabase's publishable key, meant for client apps |
 | `js/rules.mjs` | An exact copy of the server's `rules.mjs` (RULES_VERSION 2). Never edit it here |
@@ -26,6 +27,16 @@ When the server's rules change, copy the deployed `rules.mjs` over `js/rules.mjs
 `node tools/check-rules.mjs path/to/server/rules.mjs`. The iPhone app, the server and this page
 must all carry the same `RULES_VERSION`. Once the server adds `rulesVersion` to its replies, the page
 stops logging and asks for a refresh when the numbers differ.
+
+## Both sides / One side
+
+Exercises that can be done one side at a time show a switch under the exercise picker, in Log and in Walk the Path.
+One side means the reps and weight are what each side did, and doing both sides once is one set. XP doesn't change.
+The list lives in `js/sides.js`, not `rules.mjs`, so the rules copy still matches the server's.
+
+The page sends `side: "both"` or `"one"` with each of those exercises. A server without the side change ignores it.
+The page then remembers one-side workouts in this browser (`p2o.web.sides`), says so after saving, and still shows
+"each side". Other devices show those workouts as both sides. Once the server returns a side, that is what counts.
 
 ## Supabase settings this page needs (not done yet)
 

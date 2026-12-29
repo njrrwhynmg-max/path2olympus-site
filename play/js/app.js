@@ -2,6 +2,7 @@
 // the server's data (through the shared rules) and sends the player's actions.
 import * as R from './rules.mjs';
 import * as M from './model.js';
+import { SIDES, hasSides, unsavedSides } from './sides.js';
 import { decayColor, decayLabel } from './decay.js';
 import { EMAIL_SIGNIN, APPLE_SIGNIN } from './config.js';
 import { game, sendCode, verifyCode, signInWithApple, signOut, currentSession, onAuth, rulesMismatch, ApiError } from './api.js';
@@ -11,12 +12,13 @@ const $toast = document.getElementById('toast');
 const $modal = document.getElementById('modal');
 const LIVE_KEY = 'p2o.web.live';
 const BG_KEY = 'p2o.web.bg';
+const SIDES_KEY = 'p2o.web.sides';
 
 const S = {
   session: null, view: null, tab: 'home', busy: false, blocked: false,
   signin: { step: 'email', email: '' },
   log: { day: null, drafts: [] },
-  live: readLive(),
+  live: readLive(), sides: readSides(),
   bg: localStorage.getItem(BG_KEY) === 'banded' ? 'banded' : 'soft',
 };
 
@@ -32,6 +34,16 @@ function toast(msg) {
 }
 function readLive() { try { return JSON.parse(localStorage.getItem(LIVE_KEY) || 'null'); } catch { return null; } }
 function saveLive() { if (S.live) localStorage.setItem(LIVE_KEY, JSON.stringify(S.live)); else localStorage.removeItem(LIVE_KEY); }
+// One-side choices the server didn't store, kept on this device: { workoutId: 'one' }.
+function readSides() { try { return JSON.parse(localStorage.getItem(SIDES_KEY) || '{}') || {}; } catch { return {}; } }
+function saveSides() { try { localStorage.setItem(SIDES_KEY, JSON.stringify(S.sides)); } catch { /* still right until the page closes */ } }
+// After a save: remember any one-side choice the server left out, and say so.
+function keepSides(reply, entries, day, live) {
+  const left = unsavedSides(S.view.workouts, reply.workouts || [], entries, day, live);
+  if (!Object.keys(left).length) return '';
+  S.sides = { ...S.sides, ...left }; saveSides();
+  return ' · “One side” is saved on this device only for now';
+}
 
 async function run(fn) {
   if (S.busy) return;
@@ -43,7 +55,7 @@ async function run(fn) {
 }
 function take(reply) {
   if (rulesMismatch(reply)) S.blocked = true;
-  if (reply.player) S.view = M.viewState(reply);
+  if (reply.player) S.view = M.viewState(reply, S.sides);
   applyTheme();
 }
 
@@ -136,7 +148,7 @@ function homeScreen() {
 const fmtNum = (v) => (Math.round(v * 10) / 10).toString();
 function workoutRow(w) {
   const late = R.lateLabel(R.fOf(w));
-  return `<div class="item"><div class="grow"><div>${esc(R.actLabel(w))}</div>
+  return `<div class="item"><div class="grow"><div>${esc(M.workoutLabel(w))}</div>
     <div class="small muted">${esc(M.fmtDay(w.date))} · ${esc(R.AREAS[w.area] || w.area)} · ${w.xp} XP${w.live ? ' · Walk the Path' : ''}${late ? ' · ' + esc(late) : ''}</div></div>
     <button class="link danger" data-act="delete" data-id="${esc(w.id)}" ${S.busy ? 'disabled' : ''}>Delete</button></div>`;
 }
@@ -165,7 +177,7 @@ function logScreen() {
 function draftEditor(d, i, where) {
   const setAct = R.isSetAct(d.activity), bw = d.activity === 'Bodyweight';
   const opt = (list, cur, lab = (x) => x) => list.map((x) => `<option value="${esc(x)}" ${x === cur ? 'selected' : ''}>${esc(lab(x))}</option>`).join('');
-  const last = setAct ? M.lastSetsFor(S.view.workouts, d.exercise) : null;
+  const last = setAct ? M.lastSetsFor(S.view.workouts, d.exercise, d.side) : null;
   const k = `data-where="${where}" data-i="${i}"`;
   return `<div class="item" style="display:block">
     <div class="grid2">
@@ -173,7 +185,10 @@ function draftEditor(d, i, where) {
       <label>Activity<select ${k} data-f="activity">${opt(M.activitiesFor(d.area), d.activity)}</select></label>
     </div>
     ${setAct ? `<label style="margin-top:8px">Exercise<select ${k} data-f="exercise">${opt(R.exercisesFor(d.area, d.activity), d.exercise)}</select></label>
-      ${last ? `<p class="small muted" style="margin:6px 0 0">Last time (${esc(M.fmtDay(last.date))}): ${last.setList.map((s) => s.r + (bw ? '' : '×' + s.w)).join(', ')}${bw ? ' reps' : ' lb'} · difficulty ${last.effort}</p>` : ''}
+      ${hasSides(d.exercise) ? `<div class="seg" role="group" aria-label="Sides" style="margin-top:8px">${SIDES.map(([v, l]) =>
+        `<button ${k} data-act="side" data-v="${v}" aria-pressed="${d.side === v}">${l}</button>`).join('')}</div>
+      ${d.side === 'one' ? '<p class="small muted" style="margin:6px 0 0">Enter what each side does. Doing both sides once is one set.</p>' : ''}` : ''}
+      ${last ? `<p class="small muted" style="margin:6px 0 0">Last time (${esc(M.fmtDay(last.date))}): ${last.setList.map((s) => s.r + (bw ? '' : '×' + s.w)).join(', ')}${bw ? ' reps' : ' lb'}${d.side === 'one' ? ' each side' : ''} · difficulty ${last.effort}</p>` : ''}
       ${d.setList.map((s, j) => `<div class="setrow"><span class="n">Set ${j + 1}</span>
         <label class="row" style="flex-direction:row;align-items:center">Reps<input type="number" min="1" max="100" ${k} data-f="reps" data-j="${j}" value="${s.r}"></label>
         ${bw ? '' : `<label class="row" style="flex-direction:row;align-items:center">lb<input type="number" min="0" max="1000" step="2.5" ${k} data-f="weight" data-j="${j}" value="${s.w}"></label>`}
@@ -209,7 +224,7 @@ function walkScreen() {
     <div class="card grow"><div class="row between"><h2>This session</h2><span class="small muted">${done.length}/${R.MAX_ACTS}</span></div>
       <div class="scroll">
         ${L.current ? draftEditor(L.current, 0, 'live') + '<button class="primary wide" data-act="live-done-ex" style="margin:8px 0">Done with this exercise</button>' : ''}
-        ${done.map((d, i) => `<div class="item"><div class="grow">${esc(R.actLabel(fromDraft(d)))}<div class="small muted">Difficulty ${d.effort}</div></div>
+        ${done.map((d, i) => `<div class="item"><div class="grow">${esc(M.workoutLabel(fromDraft(d)))}<div class="small muted">Difficulty ${d.effort}</div></div>
           <button class="link danger" data-act="live-drop" data-i="${i}">Remove</button></div>`).join('')}
         ${!L.current ? `<h3 style="margin:10px 0 4px">Up next</h3>${next.map(upNextRow).join('')}
           <button class="wide" data-act="live-add" style="margin-top:8px" ${done.length >= R.MAX_ACTS ? 'disabled' : ''}>Pick another exercise</button>` : ''}
@@ -304,19 +319,22 @@ async function loadState() {
 function draftAt(where, i) { return where === 'live' ? S.live.current : S.log.drafts[i]; }
 function setDraft(where, i, d) { if (where === 'live') { S.live.current = d; saveLive(); } else S.log.drafts[i] = d; }
 
+// A blank activity whose switch starts on what was used last time.
+function newDraft(area) {
+  const d = M.blankEntry(area);
+  return d.side ? M.normalize({ ...d, side: M.lastSideFor(S.view.workouts, d.exercise) }) : d;
+}
+
 function changeDraft(el) {
   const where = el.dataset.where, i = +el.dataset.i, f = el.dataset.f;
   let d = { ...draftAt(where, i) };
   const prevEx = d.exercise;
   if (f === 'reps' || f === 'weight') {
-    const j = +el.dataset.j; d.setList = d.setList.map((s, x) => (x === j ? { ...s, [f === 'reps' ? 'r' : 'w']: +el.value } : s));
+    const j = +el.dataset.j; d.setList = d.setList.map((s, x) => (x === j ? { ...s, [f === 'reps' ? 'r' : 'w']: +el.value } : s)); d.typed = true;
   } else if (f === 'min') d.min = +el.value;
   else d[f] = el.value;
   d = M.normalize(d);
-  if (R.isSetAct(d.activity) && d.exercise !== prevEx) {
-    const last = M.lastSetsFor(S.view.workouts, d.exercise);
-    if (last) { d.setList = last.setList; d.effort = last.effort; }
-  }
+  if (R.isSetAct(d.activity) && d.exercise !== prevEx) d = M.startExercise(d, S.view.workouts);
   setDraft(where, i, d); render();
 }
 
@@ -328,10 +346,8 @@ $app.addEventListener('change', (e) => {
   if (el.dataset.act === 'live-pick' && el.value) {
     const at = M.areaForExercise(el.value);
     if (!at) return;
-    let d = M.normalize({ area: at.area, activity: at.activity, exercise: el.value, effort: 3 });
-    const last = M.lastSetsFor(S.view.workouts, el.value);
-    if (last) d = M.normalize({ ...d, setList: last.setList, effort: last.effort });
-    S.live.current = d; saveLive(); render();
+    S.live.current = M.startExercise(M.normalize({ area: at.area, activity: at.activity, exercise: el.value, effort: 3 }), S.view.workouts);
+    saveLive(); render();
   }
 });
 
@@ -365,22 +381,24 @@ $app.addEventListener('click', async (e) => {
     case 'signout': await signOut(); S.view = null; S.session = null; S.tab = 'home'; return render();
     case 'add-draft': {
       const prev = S.log.drafts[S.log.drafts.length - 1];
-      S.log.drafts.push(M.blankEntry(prev ? prev.area : 'upper')); return render();
+      S.log.drafts.push(newDraft(prev ? prev.area : 'upper')); return render();
     }
     case 'drop-draft':
       if (where === 'live') { S.live.current = null; saveLive(); } else S.log.drafts.splice(i, 1);
       return render();
     case 'add-set': { const d = draftAt(where, i); const l = d.setList[d.setList.length - 1];
-      setDraft(where, i, M.normalize({ ...d, setList: [...d.setList, { ...l }] })); return render(); }
+      setDraft(where, i, M.normalize({ ...d, typed: true, setList: [...d.setList, { ...l }] })); return render(); }
     case 'drop-set': { const d = draftAt(where, i), j = +b.dataset.j;
-      setDraft(where, i, M.normalize({ ...d, setList: d.setList.filter((_, x) => x !== j) })); return render(); }
+      setDraft(where, i, M.normalize({ ...d, typed: true, setList: d.setList.filter((_, x) => x !== j) })); return render(); }
+    case 'side': setDraft(where, i, M.switchSide(draftAt(where, i), b.dataset.v, S.view.workouts)); return render();
     case 'effort': setDraft(where, i, M.normalize({ ...draftAt(where, i), effort: +b.dataset.v })); return render();
     case 'save-log': return run(async () => {
       const entries = S.log.drafts.map((d) => M.toServerEntry(d, d.cid || (d.cid = uuid())));
       const bad = entries.map(R.entryError).find(Boolean); if (bad) throw new ApiError(bad);
       const reply = await game('log', { day: S.log.day, entries });
+      const kept = keepSides(reply, entries, S.log.day);
       take(reply); S.log = { day: null, drafts: [] }; S.tab = 'home';
-      toast(`Saved · ${n0(reply.xp)} XP`);
+      toast(`Saved · ${n0(reply.xp)} XP${kept}`);
     });
     case 'delete': return deleteWorkout(b.dataset.id);
     case 'theme': return run(async () => { take(await game('profile', { theme: b.dataset.v })); });
@@ -391,7 +409,7 @@ $app.addEventListener('click', async (e) => {
       const r = await game('live_start', { id, clientStartedAt });
       S.live = { id: r.id, startedAt: r.startedAt, clientStartedAt, done: [], current: null }; saveLive();
     });
-    case 'live-add': S.live.current = M.blankEntry('upper'); saveLive(); return render();
+    case 'live-add': S.live.current = newDraft('upper'); saveLive(); return render();
     case 'live-done-ex': {
       const d = S.live.current, err = R.entryError(M.toServerEntry(d)); if (err) return toast(err);
       S.live.done.push(d); S.live.current = null; saveLive(); return render();
@@ -410,8 +428,9 @@ $app.addEventListener('click', async (e) => {
       const entries = L.done.map((d) => M.toServerEntry(d, d.cid || (d.cid = uuid())));
       saveLive(); // keep the ids, so a retry after a dropped connection can't log twice
       const reply = await game('log', { day: S.view.today, entries, liveSessionId: L.id, clientStartedAt: L.clientStartedAt });
+      const kept = keepSides(reply, entries, S.view.today, L.id);
       take(reply); S.live = null; saveLive(); S.tab = 'home';
-      toast(`Session saved · ${n0(reply.xp)} XP`);
+      toast(`Session saved · ${n0(reply.xp)} XP${kept}`);
     });
   }
 });
@@ -422,10 +441,10 @@ async function deleteWorkout(id) {
   const s = M.forfeitSummary(lost);
   const w = S.view.workouts.find((x) => x.id === id);
   const parts = [s.xp && `${n0(s.xp)} bonus XP`, s.coins && `${n0(s.coins)} Coins`, s.stones && `${n0(s.stones)} Pathstones`, s.devotion && `${n0(s.devotion)} Devotion`].filter(Boolean);
-  const ok = await confirmSheet(`<h2>Delete this workout?</h2><p>${esc(w ? R.actLabel(w) : 'This workout')} and its ${n0(w?.xp || 0)} XP.</p>
+  const ok = await confirmSheet(`<h2>Delete this workout?</h2><p>${esc(w ? M.workoutLabel(w) : 'This workout')} and its ${n0(w?.xp || 0)} XP.</p>
     <p>${parts.length ? 'It also takes back ' + esc(parts.join(', ')) + ' that no longer qualify.' : 'No other rewards are affected.'}</p>`, 'Delete', true);
   if (!ok) return;
-  run(async () => { take(await game('delete', { id })); toast('Workout deleted'); });
+  run(async () => { take(await game('delete', { id })); if (S.sides[id]) { delete S.sides[id]; saveSides(); } toast('Workout deleted'); });
 }
 
 // ---------- start ----------
