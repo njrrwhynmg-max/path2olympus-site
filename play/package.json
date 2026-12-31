@@ -6,7 +6,6 @@
     "test:ui": "node test/ui/smoke.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.28.2",
-    "jsdom": "31.3.0"
+    "happy-dom": "21.0.4"
   }
 }
