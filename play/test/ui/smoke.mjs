@@ -11,17 +11,24 @@ const out = await build({ entryPoints: [path.join(PLAY, 'js/app.js')], bundle: t
 const code = out.outputFiles[0].text;
 
 // storesSide: false is today's server, which ignores an entry's side. true is the server after the side change.
-async function boot({ signedIn = true, storesSide = false } = {}) {
+async function boot({ signedIn = true, storesSide = false, providers = { apple: true, google: false, email: true }, user = null, storage = null } = {}) {
   const html = (await import('node:fs')).readFileSync(path.join(PLAY, 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/, '');
   const dom = new JSDOM(html, { url: 'https://path2olympus.com/play/', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   w.matchMedia = () => ({ matches: true, addEventListener() {} });
   w.__startSession = signedIn;
+  if (user) w.__user = user;
+  if (storage) for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(k, v);
   const today = R.todayIn('America/New_York');
   const srv = { player: { id: 'p1', display_name: 'Frankie', god: 'zeus', theme: 'nero', tz: 'America/New_York' }, workouts: [], ledger: [], calls: [], n: 0, live: {} };
   const pub = () => { const st = R.computeState({ workouts: srv.workouts, ledger: srv.ledger, godKey: srv.player.god, today }); srv.ledger.push(...st.fresh);
     return { player: srv.player, today, workouts: srv.workouts, ledger: srv.ledger, tags: [] }; };
   w.fetch = async (url, init) => {
+    if (/\/auth\/v1\/settings$/.test(url)) {
+      srv.settingsCalls = (srv.settingsCalls || 0) + 1;
+      if (providers === null) throw new Error('offline');
+      return { ok: true, status: 200, json: async () => ({ external: providers }) };
+    }
     const body = JSON.parse(init.body); srv.calls.push(body);
     assert.match(url, /\/functions\/v1\/game$/); assert.equal(init.headers.Authorization, 'Bearer test-token');
     const ok = (o) => ({ ok: true, status: 200, json: async () => o });
@@ -68,15 +75,63 @@ async function boot({ signedIn = true, storesSide = false } = {}) {
 
 let passed = 0; const ok = (name) => { passed++; console.log('ok -', name); };
 
-{ // sign-in: Apple only for now
+{ // sign-in while Google is still off in Supabase: Apple only, no email form
   const t = await boot({ signedIn: false });
   assert.ok(!t.$('form[data-form=email]'), 'no email form while email sign-in is off');
+  assert.ok(!t.btn('Sign in with Google'), 'no Google button until Google is on');
+  assert.equal(t.$('[data-more-ways]').textContent, 'More ways to sign in are on the way.');
   const apple = t.btn('Sign in with Apple'); assert.ok(apple);
   await t.click(apple);
   assert.equal(t.w.__oauth.provider, 'apple');
   assert.equal(t.w.__oauth.options.redirectTo, 'https://path2olympus.com/play/');
   assert.equal(t.srv.calls.length, 0, 'nothing is sent to the game server before sign-in');
-  ok('the sign-in screen offers Sign in with Apple only, returning to /play/');
+  ok('with Google off, the sign-in screen shows Apple only and the more-ways line');
+}
+{ // Google on: both buttons, same size class, Google hands off to Google
+  const t = await boot({ signedIn: false, providers: { apple: true, google: true, email: true } });
+  const apple = t.btn('Sign in with Apple'), google = t.btn('Sign in with Google');
+  assert.ok(apple && google);
+  assert.ok(apple.classList.contains('btn-provider') && google.classList.contains('btn-provider'), 'same size and weight');
+  assert.ok(google.querySelector('svg.g-logo'), 'Google button carries the standard G');
+  assert.equal(google.textContent.trim(), 'Sign in with Google');
+  await t.click(google);
+  assert.equal(t.w.__oauth.provider, 'google');
+  assert.equal(t.w.__oauth.options.redirectTo, 'https://path2olympus.com/play/');
+  assert.ok(!t.$('form[data-form=email]'), 'emailed code stays hidden');
+  ok('with Google on, Apple and Google show side by side and Google returns to /play/');
+}
+{ // settings can't be read: keep Apple, hide Google
+  const t = await boot({ signedIn: false, providers: null });
+  assert.ok(t.btn('Sign in with Apple')); assert.ok(!t.btn('Sign in with Google'));
+  ok('if the provider check fails, only Apple shows');
+}
+{ // Apple switched off, Google on: only Google
+  const t = await boot({ signedIn: false, providers: { apple: false, google: true } });
+  assert.ok(!t.btn('Sign in with Apple')); assert.ok(t.btn('Sign in with Google'));
+  ok('a provider switched off in Supabase has no button');
+}
+{ // a brand-new, empty Google account gets one warning
+  const fresh = { id: 'g1', created_at: new Date(Date.now() - 60000).toISOString(), identities: [{ provider: 'google' }], app_metadata: { provider: 'google' } };
+  const t = await boot({ user: fresh });
+  await t.tick(); await t.tick();
+  assert.ok(!t.$('#modal').hidden, 'warning shows');
+  assert.match(t.$('#modal').textContent, /This is a new account/);
+  assert.match(t.$('#modal').textContent, /sign in with Apple/);
+  await t.click(t.$('#modal [data-m=yes]')); await t.tick();
+  assert.match(t.$('#app').textContent, /Sign in with Apple/, 'Sign out goes back to the sign-in screen');
+  assert.equal(t.w.localStorage.getItem('p2o.web.fresh-seen.g1'), '1');
+  const again = await boot({ user: fresh, storage: { 'p2o.web.fresh-seen.g1': '1' } });
+  await again.tick(); await again.tick();
+  assert.ok(again.$('#modal').hidden, 'asked only once');
+  ok('a new, empty account made by a sign-in is warned once and can sign out');
+}
+{ // "Start fresh" keeps the new account
+  const fresh = { id: 'g2', created_at: new Date(Date.now() - 60000).toISOString(), identities: [{ provider: 'google' }], app_metadata: { provider: 'google' } };
+  const t = await boot({ user: fresh });
+  await t.tick(); await t.tick();
+  await t.click(t.$('#modal [data-m=no]'));
+  assert.ok(t.$('#modal').hidden); assert.match(t.$('#app').textContent, /Level 1/);
+  ok('Start fresh keeps playing on the new account');
 }
 
 const t = await boot();

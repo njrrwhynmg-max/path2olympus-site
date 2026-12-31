@@ -24,18 +24,31 @@ export async function verifyCode(email, token) {
   const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
   if (error) throw new ApiError(friendlyAuth(error), error.status);
 }
+// Which sign-in providers Supabase has on. Public and read-only; returns null if it can't be read.
+export async function authProviders() {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_KEY } });
+    if (!res.ok) return null;
+    return (await res.json()).external || null;
+  } catch { return null; }
+}
+export async function signInWithGoogle() {
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
+  if (error) throw new ApiError(friendlyAuth(error), error.status);
+}
 export async function signInWithApple() {
   const { error } = await sb.auth.signInWithOAuth({ provider: 'apple', options: { redirectTo: location.origin + location.pathname } });
   if (error) throw new ApiError(friendlyAuth(error), error.status);
 }
 export const signOut = () => sb.auth.signOut();
 export const currentSession = async () => (await sb.auth.getSession()).data.session;
+export const currentUser = async () => (await sb.auth.getUser()).data.user;
 export const onAuth = (fn) => sb.auth.onAuthStateChange((_e, session) => fn(session));
 
 function friendlyAuth(e) {
   const m = String(e.message || '');
   if (/signups not allowed|user not found/i.test(m)) return 'New accounts are paused right now. Sign in with the email you use on iPhone.';
-  if (/not authorized/i.test(m)) return 'We can’t send sign-in emails to that address yet. Try Sign in with Apple.';
+  if (/not authorized/i.test(m)) return 'We can’t send sign-in emails to that address yet. Try another way to sign in.';
   if (/expired|invalid/i.test(m)) return 'That code didn’t work. Ask for a new one.';
   if (/rate|too many/i.test(m)) return 'Too many tries. Wait a minute and try again.';
   return m || 'Sign-in didn’t work. Try again.';

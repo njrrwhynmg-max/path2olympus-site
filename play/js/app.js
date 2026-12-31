@@ -4,8 +4,8 @@ import * as R from './rules.mjs';
 import * as M from './model.js';
 import { SIDES, hasSides, unsavedSides } from './sides.js';
 import { decayColor, decayLabel } from './decay.js';
-import { EMAIL_SIGNIN, APPLE_SIGNIN } from './config.js';
-import { game, sendCode, verifyCode, signInWithApple, signOut, currentSession, onAuth, rulesMismatch, ApiError } from './api.js';
+import { game, sendCode, verifyCode, signInWithApple, signInWithGoogle, authProviders, currentUser, signOut, currentSession, onAuth, rulesMismatch, ApiError } from './api.js';
+import { signinHtml, setProviders, isFreshEmptyAccount, freshAccountSheet, noticeKey } from './signin.js';
 
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
@@ -92,29 +92,7 @@ function tabBar() {
 }
 
 function signinScreen() {
-  const si = S.signin;
-  const form = si.step === 'email'
-    ? `<form data-form="email" class="stack">
-        <label>Email<input type="email" name="email" autocomplete="email" inputmode="email" required value="${esc(si.email)}"></label>
-        <button class="primary wide" ${S.busy ? 'disabled' : ''}>Email me a sign-in code</button>
-      </form>`
-    : `<form data-form="code" class="stack">
-        <p class="small muted">We sent a code to ${esc(si.email)}. Enter it here, or open the link in that email on this device.</p>
-        <label>Code<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" required></label>
-        <button class="primary wide" ${S.busy ? 'disabled' : ''}>Sign in</button>
-        <button type="button" class="link" data-act="back-email">Use a different email</button>
-      </form>`;
-  const apple = `<button class="${EMAIL_SIGNIN ? '' : 'primary '}wide" data-act="apple" ${S.busy ? 'disabled' : ''}>Sign in with Apple</button>`;
-  return `<div class="signin card stack">
-    <img class="logo" src="img/icon-180.png" alt="">
-    <h1 class="center">Path to Olympus</h1>
-    <p class="center muted small">Web beta · free to try</p>
-    ${EMAIL_SIGNIN ? `<p class="banner">Already play on iPhone? Sign in the same way you did there, so you land on the same account.</p>
-    ${form}${APPLE_SIGNIN ? `<div class="center muted small">or</div>${apple}` : ''}`
-    : `<p class="banner">Sign in with your Apple account. Already play on iPhone with Apple? You'll land on the same account.</p>${apple}
-    <p class="center small muted">No Apple account? Sign-in by email is coming later.</p>`}
-    <p class="center small"><a href="/support.html">Help</a> · <a href="/privacy.html">Privacy</a></p>
-  </div>`;
+  return signinHtml({ busy: S.busy, signin: S.signin, esc });
 }
 
 function header(title) {
@@ -294,9 +272,9 @@ function meScreen() {
 }
 
 // ---------- modal ----------
-function confirmSheet(html, okLabel, danger) {
+function confirmSheet(html, okLabel, danger, noLabel = 'Keep it') {
   return new Promise((resolve) => {
-    $modal.innerHTML = `<div class="sheet">${html}<div class="grid2"><button data-m="no">Keep it</button>
+    $modal.innerHTML = `<div class="sheet">${html}<div class="grid2"><button data-m="no">${esc(noLabel)}</button>
       <button class="${danger ? 'danger' : 'primary'}" data-m="yes">${esc(okLabel)}</button></div></div>`;
     $modal.hidden = false;
     $modal.onclick = (e) => {
@@ -314,6 +292,19 @@ async function loadState() {
   if (S.view && !S.view.player.tz && here) {
     try { take(await game('profile', { tz: here })); } catch { /* the Me tab still offers it */ }
   }
+  setTimeout(checkFreshAccount, 0);
+}
+
+// Ask once when a sign-in has just made a new, empty account, in case the player meant their old one.
+async function checkFreshAccount() {
+  let user = null;
+  try { user = await currentUser(); } catch { return; }
+  if (!isFreshEmptyAccount(user, S.view)) return;
+  const key = noticeKey(user);
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  const out = await confirmSheet(freshAccountSheet(user, esc), 'Sign out', false, 'Start fresh');
+  if (out) { await signOut(); S.view = null; S.session = null; S.tab = 'home'; render(); }
 }
 
 function draftAt(where, i) { return where === 'live' ? S.live.current : S.log.drafts[i]; }
@@ -378,6 +369,7 @@ $app.addEventListener('click', async (e) => {
     case 'reload': return run(loadState);
     case 'back-email': S.signin.step = 'email'; return render();
     case 'apple': return run(signInWithApple);
+    case 'google': return run(signInWithGoogle);
     case 'signout': await signOut(); S.view = null; S.session = null; S.tab = 'home'; return render();
     case 'add-draft': {
       const prev = S.log.drafts[S.log.drafts.length - 1];
@@ -450,6 +442,7 @@ async function deleteWorkout(id) {
 // ---------- start ----------
 async function start() {
   applyTheme();
+  setProviders(await authProviders());
   S.session = await currentSession();
   onAuth((session) => {
     const was = !!S.session; S.session = session;

@@ -8,3 +8,8 @@ export const ALLOW_NEW_ACCOUNTS = true;
 // can't send to the public. Turn EMAIL_SIGNIN on once a custom email provider is set up in Supabase.
 export const EMAIL_SIGNIN = false;
 export const APPLE_SIGNIN = true;
+// Sign in with Google, so people without an Apple account can play (Frank, Dec 31, 2026).
+// The button shows only once Google is switched on in Supabase, so it never fails.
+export const GOOGLE_SIGNIN = true;
+// The line under the sign-in buttons. Wording suggested to Frank on Dec 31; change it here.
+export const MORE_WAYS_LINE = 'More ways to sign in are on the way.';

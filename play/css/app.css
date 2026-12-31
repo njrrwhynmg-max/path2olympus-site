@@ -64,3 +64,17 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute
 .setrow{display:flex;align-items:center;gap:8px;padding:6px 0}
 .setrow .n{width:3.2em;color:var(--muted);font-size:13px}
 .timer{font-family:ui-monospace,Menlo,monospace;font-size:28px}
+
+/* Sign-in provider buttons: same size and weight, side by side in a stack.
+   Google: https://developers.google.com/identity/branding-guidelines (light theme: #FFFFFF fill,
+   #747775 1px stroke, #1F1F1F text, 14/20 medium, 12px before the logo, 10px after, 12px after the text).
+   Apple: https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple (white or
+   white with outline, title 43% of the button height, at least 140x30). */
+.providers{gap:10px}
+.btn-provider{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:44px;min-height:44px;border-radius:10px;
+  background:#FFFFFF;color:#1F1F1F;font-weight:500;padding:0 12px;cursor:pointer}
+.btn-provider:disabled{opacity:.6}
+.btn-google{border:1px solid #747775;font-family:"Google Sans",Roboto,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:14px;line-height:20px}
+.btn-google .g-logo{flex:none;width:20px;height:20px}
+.btn-apple{border:1px solid #FFFFFF;color:#000000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:19px;letter-spacing:-.01em}
+.theme-light .btn-apple{border-color:#000000}

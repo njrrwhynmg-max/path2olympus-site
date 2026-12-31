@@ -57,3 +57,17 @@ The page then remembers one-side workouts in this browser (`p2o.web.sides`), say
 God backgrounds and the shop (the server has no background items yet), the last set's difficulty
 (the server stores one difficulty per exercise), recovery activities (the database has no recovery area),
 group workouts, Apple Watch and Health data, and working offline.
+
+## Sign in with Google (branch sign-in-google)
+
+- The Google button shows only when Supabase reports Google as switched on (`/auth/v1/settings`), so it never
+  fails. Apple shows when Apple is on, or when that check can't be read.
+- Button rules followed: https://developers.google.com/identity/branding-guidelines and
+  https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple. Both buttons are white and the
+  same size. The Google "G" is the standard color mark; swap in the SVG from Google's signin-assets.zip to match
+  Google's file exactly. The Apple button has no Apple logo yet: Apple asks for its own artwork from
+  https://developer.apple.com/design/resources/ and that file isn't in this repo.
+- Accounts: Supabase links a Google sign-in to an existing account with the same email
+  (https://supabase.com/docs/guides/auth/identities). A different email, or Apple's Hide My Email, makes a new
+  account. A new, empty account made by a sign-in gets a one-time warning with Sign out or Start fresh.
+- `MORE_WAYS_LINE` in `config.js` holds the line under the buttons.
