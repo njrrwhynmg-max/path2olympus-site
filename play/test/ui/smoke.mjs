@@ -1,240 +1,206 @@
-// UI smoke test: runs the real app code in a test DOM against a fake game server built on the real rules.
-import { build } from 'esbuild';
-import { JSDOM } from 'jsdom';
+// UI checks: the real page code, tapped through in a test DOM against a fake game server.
 import assert from 'node:assert/strict';
-import path from 'node:path';
-const PLAY = process.argv[2] || path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
-const R = await import(path.join(PLAY, 'js/rules.mjs'));
-const fake = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'fake-supabase.js');
-const out = await build({ entryPoints: [path.join(PLAY, 'js/app.js')], bundle: true, write: false, format: 'iife',
-  plugins: [{ name: 'fake', setup(b) { b.onResolve({ filter: /vendor\/supabase\.js$/ }, () => ({ path: fake })); } }] });
-const code = out.outputFiles[0].text;
-
-// storesSide: false is today's server, which ignores an entry's side. true is the server after the side change.
-async function boot({ signedIn = true, storesSide = false } = {}) {
-  const html = (await import('node:fs')).readFileSync(path.join(PLAY, 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/, '');
-  const dom = new JSDOM(html, { url: 'https://path2olympus.com/play/', runScripts: 'outside-only', pretendToBeVisual: true });
-  const w = dom.window;
-  w.matchMedia = () => ({ matches: true, addEventListener() {} });
-  w.__startSession = signedIn;
-  const today = R.todayIn('America/New_York');
-  const srv = { player: { id: 'p1', display_name: 'Frankie', god: 'zeus', theme: 'nero', tz: 'America/New_York' }, workouts: [], ledger: [], calls: [], n: 0, live: {} };
-  const pub = () => { const st = R.computeState({ workouts: srv.workouts, ledger: srv.ledger, godKey: srv.player.god, today }); srv.ledger.push(...st.fresh);
-    return { player: srv.player, today, workouts: srv.workouts, ledger: srv.ledger, tags: [] }; };
-  w.fetch = async (url, init) => {
-    const body = JSON.parse(init.body); srv.calls.push(body);
-    assert.match(url, /\/functions\/v1\/game$/); assert.equal(init.headers.Authorization, 'Bearer test-token');
-    const ok = (o) => ({ ok: true, status: 200, json: async () => o });
-    const bad = (m) => ({ ok: false, status: 400, json: async () => ({ error: m }) });
-    switch (body.action) {
-      case 'state': return ok(pub());
-      case 'log': {
-        for (const e of body.entries) { const err = R.entryError(e); if (err) return bad(err); }
-        const ls = body.liveSessionId && srv.live[body.liveSessionId];
-        const liveBonus = !!ls && (Date.now() - Date.parse(ls)) / 60000 >= R.LIVE_MIN_MINUTES;
-        const banked = R.bankSession(body.entries, srv.workouts, srv.player.god, body.day, today, { live: body.liveSessionId, liveBonus });
-        banked.forEach((x, i) => { x.id = 'w' + (++srv.n); x.t = Date.now() + i; x.ok = []; x.cid = body.entries[i].cid;
-          if (storesSide && body.entries[i].side) x.side = body.entries[i].side; });
-        srv.workouts.push(...banked);
-        return ok({ xp: banked.reduce((s, x) => s + x.xp, 0), ...pub() });
-      }
-      case 'forfeits': case 'delete': {
-        const f = R.forfeits({ workouts: srv.workouts, ledger: srv.ledger, godKey: srv.player.god, today, id: body.id });
-        if (!f) return bad('That workout isn\u2019t yours');
-        if (body.action === 'forfeits') return ok({ lost: f.lost });
-        const keys = new Set(f.lost.map((e) => e.k)); srv.ledger = srv.ledger.filter((e) => !keys.has(e.k));
-        srv.workouts = srv.workouts.filter((x) => x.id !== body.id); return ok({ lost: f.lost, ...pub() });
-      }
-      case 'profile': {
-        if (body.name !== undefined) { const e = R.nameError(body.name); if (e) return bad(e); srv.player.display_name = body.name; }
-        for (const k of ['god', 'theme', 'tz']) if (body[k] !== undefined) srv.player[k] = body[k];
-        return ok(pub());
-      }
-      case 'live_start': { const startedAt = new Date(Date.now() - 15 * 60000).toISOString(); srv.live[body.id] = startedAt; return ok({ id: body.id, startedAt }); }
-      case 'live_cancel': delete srv.live[body.id]; return ok({ cancelled: body.id });
-      default: return bad('Unknown action');
-    }
-  };
-  w.eval(code);
-  const tick = () => new Promise((r) => setTimeout(r, 20));
-  await tick(); await tick();
-  const $ = (s) => w.document.querySelector(s), $$ = (s) => [...w.document.querySelectorAll(s)];
-  const click = async (el) => { assert.ok(el, 'element to click'); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); await tick(); await tick(); };
-  const change = async (el, v) => { assert.ok(el, 'element to change'); el.value = v; el.dispatchEvent(new w.Event('change', { bubbles: true })); await tick(); };
-  const btn = (txt) => $$('button').find((b) => b.textContent.trim().startsWith(txt));
-  const confirmYes = async () => { await tick(); await click($('#modal [data-m=yes]')); };
-  return { w, srv, $, $$, click, change, btn, tick, confirmYes, today };
-}
+import * as R from '../../js/rules.mjs';
+import { boot } from './boot.mjs';
 
 let passed = 0; const ok = (name) => { passed++; console.log('ok -', name); };
+const num = (s) => +s.replace(/[^\d]/g, '');
+const daysAgo = (n) => R.kd(R.dn(R.todayIn('America/New_York')) - n);
+const past = (o) => ({ id: 'old', date: daysAgo(2), area: 'lower', activity: 'Machines', exercise: 'Leg press', sets: 3, reps: 12, weight: 140, min: 9, effort: 4, god: 'zeus', xp: 20, dev: 0, t: 1, ok: [], ...o });
 
 { // sign-in: Apple only for now
   const t = await boot({ signedIn: false });
   assert.ok(!t.$('form[data-form=email]'), 'no email form while email sign-in is off');
   const apple = t.btn('Sign in with Apple'); assert.ok(apple);
   await t.click(apple);
-  assert.equal(t.w.__oauth.provider, 'apple');
-  assert.equal(t.w.__oauth.options.redirectTo, 'https://path2olympus.com/play/');
+  assert.equal(globalThis.__oauth.provider, 'apple');
+  assert.equal(globalThis.__oauth.options.redirectTo, 'https://path2olympus.com/play/');
   assert.equal(t.srv.calls.length, 0, 'nothing is sent to the game server before sign-in');
+  assert.ok(t.w.document.body.classList.contains('out'), 'the sign-in screen keeps its own look');
   ok('the sign-in screen offers Sign in with Apple only, returning to /play/');
 }
 
-const t = await boot();
-assert.match(t.$('#app').textContent, /Frankie/); assert.match(t.$('#app').textContent, /Level 1/);
-assert.match(t.w.document.getElementById('bg').style.backgroundImage, /bg-general-soft-dark/);
-assert.equal(t.$$('.tabs button').length, 5);
-ok('home shows the player, level and the dark soft marble background');
+{ // the five tabs
+  const t = await boot({ workouts: [past()] });
+  assert.deepEqual(t.$$('.tabs button').map((b) => b.textContent.trim()), ['Profile', 'Shop', 'Log', 'Social', 'Settings']);
+  assert.equal(t.$('.tabs [aria-current=page]').dataset.tab, 'log', 'opens on Log');
+  assert.match(t.$('#bg').style.backgroundImage, /bg-general-soft-dark/);
+  assert.match(t.app(), /Clocking in/); assert.match(t.app(), /Muscle rotation/); assert.match(t.app(), /Workout log1 session/);
+  assert.match(t.app(), /Leg press · 3×12 @ 140 lb/); assert.match(t.app(), /Lower body · Difficulty 4 · Zeus/);
+  await t.tab('profile'); assert.match(t.app(), /Frankie/); assert.match(t.app(), /LEVEL1/); assert.match(t.app(), /Might.*Endurance.*Agility.*Streak/); assert.match(t.app(), /Devotion/);
+  await t.tab('shop'); assert.match(t.app(), /The Ananipsis/); assert.equal(t.$$('.page button').length, 0, 'nothing to buy while the shop is closed');
+  await t.tab('social'); assert.match(t.app(), /The Minotaur/); assert.match(t.app(), /Season pass/);
+  await t.tab('settings'); assert.match(t.app(), /Rest mode/); assert.match(t.app(), /How it works/);
+  assert.equal(t.w.localStorage.getItem('p2o.web.tab'), 'settings');
+  const again = await boot({ storage: { 'p2o.web.tab': 'social' } }); assert.equal(again.$('.tabs [aria-current=page]').dataset.tab, 'social');
+  const odd = await boot({ storage: { 'p2o.web.tab': 'home' } }); assert.equal(odd.$('.tabs [aria-current=page]').dataset.tab, 'log', 'an old tab name falls back to Log');
+  ok('five tabs in the app’s order, opening on Log and remembering the last one');
+}
 
-// Log two activities
-await t.click(t.$('[data-tab=log]'));
-await t.click(t.btn('Add activity'));
-await t.change(t.$('select[data-f=exercise]'), 'Leg press');
-await t.change(t.$('select[data-f=area]'), 'lower');
-assert.equal(t.$('select[data-f=activity]').value, 'Machines');
-await t.change(t.$('select[data-f=exercise]'), 'Leg press');
-await t.change(t.$('input[data-f=weight][data-j="0"]'), '140');
-await t.click(t.btn('+ Add set'));
-assert.equal(t.$$('input[data-f=reps]').length, 2);
-await t.click(t.btn('Add activity'));
-const sels = t.$$('select[data-f=area]'); await t.change(sels[1], 'cardio');
-await t.change(t.$$('input[data-f=min]')[0], '25');
-const saveBtn = t.btn('Save'); assert.match(saveBtn.textContent, /about \d+ XP/);
-const preview = +saveBtn.textContent.match(/about (\d+)/)[1];
-await t.click(saveBtn); await t.tick();
-const log = t.srv.calls.find((c) => c.action === 'log');
-assert.equal(log.day, t.today); assert.equal(log.entries.length, 2);
-assert.deepEqual(JSON.parse(JSON.stringify({ ...log.entries[0], cid: "x" })), { area: 'lower', activity: 'Machines', effort: 3, cid: 'x', exercise: 'Leg press', sets: 2, reps: 10, weight: 140, side: 'both' });
-assert.match(log.entries[0].cid, /^[0-9a-f-]{36}$/);
-assert.equal(t.srv.workouts.length, 2);
-assert.equal(t.srv.workouts.reduce((s, x) => s + x.xp, 0), preview, 'preview equals what the server banked');
-assert.match(t.$('#app').textContent, /Leg press · 2×10 @ 140 lb/);
-ok('logging two activities sends server-valid entries and the preview matches the banked XP');
+{ // the Log workout sheet
+  const t = await boot();
+  assert.match(t.app(), /No workouts yet/);
+  await t.tap('open-log');
+  assert.match(t.sheet(), /Pick an activity to continue/);
+  await t.tap('save-log'); assert.match(t.$('#toast').textContent, /Pick an activity first/);
+  await t.tap('area', 'lower'); await t.tap('activity', 'Machines');
+  await t.tap('save-log'); assert.match(t.$('#toast').textContent, /Pick an exercise first/); assert.ok(!t.last('log'));
+  await t.tap('exercise', 'Leg press');
+  const weight = t.$('input[data-set=weight][data-j="0"]'); await t.change(weight, '140');
+  assert.equal(t.$('input[data-set=weight][data-j="0"]'), weight, 'typing a number does not redraw the sheet');
+  await t.tap('add-set'); assert.equal(t.$$('input[data-set=reps]').length, 2); assert.equal(t.$('input[data-set=weight][data-j="1"]').value, '140');
+  await t.tap('add-activity'); assert.match(t.sheet(), /This session.*Leg press · 2×10 @ 140 lb/); assert.match(t.sheet(), /Activity 2/);
+  await t.tap('area', 'cardio'); await t.tap('activity', 'Run'); await t.change(t.$('[data-dur=m]'), '25');
+  assert.match(t.sheet(), /2 activities/); assert.match(t.sheet(), /\+10 clock-in/);
+  const preview = num(t.$('#pvXp').textContent); assert.ok(preview > 0);
+  await t.click(t.btn('Save 2 activities'));
+  const sent = t.last('log'); assert.equal(sent.day, t.today); assert.equal(sent.entries.length, 2);
+  assert.match(sent.entries[0].cid, /^[0-9a-f-]{36}$/);
+  assert.deepEqual({ ...sent.entries[0], cid: 'x' }, { area: 'lower', activity: 'Machines', effort: 3, cid: 'x', exercise: 'Leg press', sets: 2, reps: 10, weight: 140, side: 'both' });
+  assert.deepEqual({ ...sent.entries[1], cid: 'x' }, { area: 'cardio', activity: 'Run', effort: 3, cid: 'x', min: 25 });
+  assert.equal(t.srv.workouts.reduce((s, x) => s + x.xp, 0), preview, 'preview equals what the server banked');
+  assert.ok(t.$('#modal').hidden); assert.match(t.app(), /Leg press · 2×10 @ 140 lb/);
+  ok('+ Log takes several activities, checks them, and its XP preview matches the server');
 
-// Next time, the exercise starts from last time
-await t.click(t.$('[data-tab=log]'));
-await t.click(t.btn('Add activity'));
-await t.change(t.$('select[data-f=area]'), 'lower');
-await t.change(t.$('select[data-f=exercise]'), 'Leg curl');
-await t.change(t.$('select[data-f=exercise]'), 'Leg press');
-assert.equal(t.$('input[data-f=weight][data-j="0"]').value, '140');
-assert.match(t.$('#app').textContent, /Last time/);
-await t.click(t.btn('Remove'));
-ok('a logged exercise starts from last time’s sets');
+  await t.tap('open-log'); await t.tap('area', 'lower'); await t.tap('activity', 'Machines'); await t.tap('exercise', 'Leg press');
+  assert.equal(t.$$('input[data-set=weight]').length, 2); assert.equal(t.$('input[data-set=weight]').value, '140'); assert.match(t.sheet(), /Last time/);
+  await t.change(t.$('#logDate'), daysAgo(5)); assert.match(t.sheet(), /earns 25%/); assert.match(t.sheet(), /Late · 25% rewards/);
+  await t.change(t.$('#logDate'), daysAgo(9)); assert.match(t.sheet(), /Record only/); assert.equal(num(t.$('#pvXp').textContent), 0);
+  await t.tap('save-log'); assert.equal(t.last('log').day, daysAgo(9));
+  ok('an exercise starts from last time, and late dates say what they earn');
 
-// Delete with the confirm sheet
-await t.click(t.$('[data-tab=home]'));
-const before = t.srv.workouts.length;
-await t.click(t.$('[data-act=delete]'));
-assert.ok(!t.$('#modal').hidden); assert.match(t.$('#modal').textContent, /Delete this workout\?/);
-await t.confirmYes(); await t.tick();
-assert.equal(t.srv.workouts.length, before - 1);
-assert.deepEqual(t.srv.calls.slice(-2).map((c) => c.action), ['forfeits', 'delete']);
-ok('delete asks first, shows what it takes back, then deletes on the server');
+  t.srv.offline = ['log']; await t.tap('open-log'); await t.tap('activity', 'Walk'); await t.tap('save-log');
+  assert.match(t.$('#toast').textContent, /No connection/); assert.ok(!t.$('#modal').hidden, 'the sheet stays open'); const cid = t.last('log').entries[0].cid;
+  t.srv.offline = []; await t.tap('save-log'); assert.equal(t.last('log').entries[0].cid, cid, 'a retry reuses the id, so it can’t log twice');
+  ok('a save that fails keeps the form and can be tried again safely');
 
-// Walk the Path
-await t.click(t.$('[data-tab=walk]'));
-await t.click(t.btn('Start a session'));
-const start = t.srv.calls.find((c) => c.action === 'live_start');
-assert.match(start.id, /^[0-9a-f-]{36}$/);
-assert.ok(JSON.parse(t.w.localStorage.getItem('p2o.web.live')).id === start.id, 'session survives a reload');
-assert.match(t.$('#app').textContent, /Live bonus earned/);
-await t.change(t.$('select[data-act=live-pick]'), t.$('select[data-act=live-pick] option:nth-child(2)').value);
-await t.click(t.$$('[data-act=effort]')[3]);
-await t.click(t.btn('Done with this exercise'));
-const fin = t.btn('Finish and save'); assert.ok(!fin.disabled);
-const livePreview = +fin.textContent.match(/about (\d+)/)[1];
-const n = t.srv.workouts.length;
-await t.click(fin); await t.tick();
-const liveLog = t.srv.calls.filter((c) => c.action === 'log').pop();
-assert.equal(liveLog.liveSessionId, start.id); assert.equal(liveLog.entries[0].effort, 4);
-assert.equal(t.srv.workouts.length, n + 1); assert.equal(t.srv.workouts[n].xp, livePreview);
-assert.equal(t.w.localStorage.getItem('p2o.web.live'), null);
-assert.match(t.$('#app').textContent, /Walk the Path/);
-ok('Walk the Path starts on the server, logs with the live session and the +10% matches');
+  const before = t.srv.workouts.length;
+  await t.tap('delete'); assert.match(t.sheet(), /Delete this workout\?/); await t.click(t.$('#modal [data-m=no]')); assert.equal(t.srv.workouts.length, before);
+  await t.click(t.$$('[data-act=delete]').find((b) => /Leg press/.test(b.ariaLabel || b.getAttribute('aria-label'))));
+  assert.match(t.sheet(), /You’ll lose the \+\d+ XP it earned/);
+  await t.click(t.$('#modal [data-m=yes]')); await t.tick();
+  assert.equal(t.srv.workouts.length, before - 1); assert.equal(t.srv.calls.at(-1).action, 'delete');
+  ok('delete shows what it takes back, asks first, then deletes on the server');
+}
 
-// Cancel a session
-await t.click(t.$('[data-tab=walk]'));
-await t.click(t.btn('Start a session'));
-await t.click(t.btn('Cancel')); await t.confirmYes(); await t.tick();
-assert.equal(t.srv.calls.filter((c) => c.action === 'live_cancel').length, 1);
-assert.equal(t.w.localStorage.getItem('p2o.web.live'), null);
-ok('cancelling a session asks first and drops it on the server');
+{ // Walk the Path
+  const t = await boot({ workouts: [past()], storage: { 'p2o.web.efforts': { old: [2, 4, 5] } } });
+  t.srv.age = 15;
+  await t.tap('walk');
+  assert.ok(!t.$('.tabs'), 'full screen'); assert.match(t.app(), /Walking the path/);
+  const start = t.last('live_start'); assert.match(start.id, /^[0-9a-f-]{36}$/);
+  assert.equal(t.stored('p2o.web.live').id, start.id, 'the session survives a reload');
+  assert.match(t.app(), /Includes \+10% live bonus/); assert.match(t.app(), /0 min logged today · full XP until 60/);
+  assert.ok(t.btn('Workout Complete!').disabled, 'nothing to bank yet');
+  assert.equal(t.$$('[data-act=live-next]').length, 3); assert.ok(!t.act('live-area', 'recovery'));
+  await t.tap('live-area', 'lower'); await t.tap('live-activity', 'Machines'); await t.tap('live-exercise', 'Leg press');
+  assert.equal(t.$$('.sv')[0].textContent, '12', 'reps start from last time'); assert.equal(t.$$('.sv')[1].textContent, '140');
+  assert.match(t.app(), /Do a set, then tap \+ Set\./); assert.match(t.app(), /Last time, set 1: difficulty 2/);
+  await t.click(t.$('[data-k=weight][data-by="5"]')); await t.tap('live-effort', 3); await t.tap('live-set');
+  assert.match(t.app(), /Set 112 reps × 145 lb/); assert.match(t.app(), /Last time, set 2: difficulty 4/); assert.match(t.app(), /3 min logged today/);
+  await t.click(t.$('[data-k=reps][data-by="-1"]')); await t.tap('live-set'); await t.tap('live-set'); await t.tap('live-undo');
+  assert.equal(t.$$('.lsets>div').length, 2);
+  await t.tap('live-next-ex'); assert.match(t.app(), /Done this session · 1\/10/); assert.match(t.app(), /Leg press · 12×145, 11×145 lb/);
+  await t.tap('live-area', 'cardio'); await t.tap('live-activity', 'Bike'); await t.change(t.$('[data-dur=m]'), '20'); await t.click(t.btn('Add Bike'));
+  assert.match(t.app(), /Done this session · 2\/10/);
+  await t.tap('live-min'); assert.match(t.btn('Resume').textContent, /Resume · \d+ min/); await t.tap('walk');
+  await t.click(t.btn('Workout Complete!')); assert.match(t.sheet(), /Finish this workout\?2 exercises/);
+  const preview = num(t.$('#modal .xp').textContent), n = t.srv.workouts.length;
+  await t.tap('live-bank');
+  const sent = t.last('log'); assert.equal(sent.liveSessionId, start.id); assert.equal(sent.day, t.today); assert.equal(sent.entries.length, 2);
+  assert.deepEqual(sent.entries[0].setList, [{ r: 12, w: 145 }, { r: 11, w: 145 }]);
+  assert.equal(t.srv.workouts.slice(n).reduce((s, x) => s + x.xp, 0), preview, 'the +10% preview matches the server');
+  assert.equal(t.w.localStorage.getItem('p2o.web.live'), null); assert.match(t.$('#toast').textContent, /Workout complete!/); assert.match(t.app(), /Live/);
+  assert.deepEqual(t.stored('p2o.web.efforts'), { old: [2, 4, 5], w1: [3, 3] }, 'each set’s difficulty is kept for next time');
+  ok('Walk the Path runs set by set like the app, and its XP matches the server');
 
-// Body: decay colors
-await t.click(t.$('[data-tab=body]'));
-const dots = t.$$('.scroll .dot'); assert.equal(dots.length, R.MUSCLES.length);
-assert.match(t.$('#app').textContent, /Not yet/); assert.match(t.$('#app').textContent, /Today/);
-const colors = new Set(dots.map((d) => d.style.background)); assert.ok(colors.size >= 2, 'worked and untrained muscles differ');
-ok('muscle rotation shows every muscle with its decay color');
+  await t.tap('walk'); await t.tap('live-discard'); assert.ok(t.btn('Tap again to discard')); assert.ok(t.stored('p2o.web.live'));
+  await t.tap('live-discard'); assert.equal(t.w.localStorage.getItem('p2o.web.live'), null); assert.equal(t.srv.calls.at(-1).action, 'live_cancel');
+  ok('discard takes two taps');
+}
 
-// Me: theme, background, god, name
-await t.click(t.$('[data-tab=me]'));
-await t.click(t.$('[data-act=theme][data-v=light]'));
-assert.equal(t.srv.player.theme, 'light'); assert.equal(t.w.document.body.className, 'theme-light');
-await t.click(t.$('[data-act=bg][data-v=banded]'));
-assert.match(t.w.document.getElementById('bg').style.backgroundImage, /bg-general-banded-light/);
-await t.change(t.$('select[data-me=god]'), 'hermes'); await t.tick();
-assert.equal(t.srv.player.god, 'hermes');
-t.$('input[name=name]').value = 'x';
-t.$('form[data-form=name]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick();
-assert.match(t.$('#toast').textContent, /2 to 20/); assert.equal(t.srv.player.display_name, 'Frankie');
-ok('theme, background, god and name checks work');
+{ // no signal, and a session that ran past midnight
+  const t = await boot({ offline: ['live_start'] });
+  await t.tap('walk'); assert.match(t.app(), /Walking the path/, 'starts with no connection');
+  await t.click(t.$$('[data-act=live-next]')[0]); await t.tap('live-set'); assert.ok(!t.btn('Workout Complete!').disabled);
+  const L = { ...t.stored('p2o.web.live'), date: daysAgo(1) };
+  const u = await boot({ storage: { 'p2o.web.live': L } });
+  await u.click(u.btn('Resume')); await u.click(u.btn('Workout Complete!')); await u.tap('live-bank');
+  assert.equal(u.last('log').day, daysAgo(1), 'saved to the day it began');
+  ok('a session starts without a connection and saves to the day it began');
+}
 
-// Every value from the server is escaped
-t.srv.player.display_name = '<img src=x onerror=alert(1)>';
-await t.click(t.$('[data-tab=home]'));
-await t.click(t.$('[data-tab=me]'));
-assert.ok(!t.$('#app img[src=x]'), 'no injected element');
-ok('names from the server are shown as text, not HTML');
+{ // a session begun on the first web beta
+  const at = new Date(Date.now() - 20 * 60000).toISOString();
+  const old = { id: '11111111-1111-4111-8111-111111111111', startedAt: at, clientStartedAt: at, done: [{ area: 'lower', activity: 'Machines', exercise: 'Leg curl', effort: 4, side: 'one', setList: [{ r: 10, w: 40 }] }],
+    current: { area: 'lower', activity: 'Machines', exercise: 'Leg press', effort: 3, side: 'both', typed: false, setList: [{ r: 10, w: 0 }, { r: 8, w: 150 }] } };
+  const t = await boot({ storage: { 'p2o.web.live': old } });
+  await t.click(t.btn('Resume')); assert.match(t.app(), /Leg curl · 1×10 @ 40 lb each side/); assert.equal(t.$('.lex').textContent, 'Leg press');
+  assert.equal(t.$$('.sv')[1].textContent, '150'); assert.equal(t.$$('.lsets>div').length, 0, 'filled-in sets aren’t counted as done'); assert.match(t.app(), /Includes \+10%/);
+  ok('a session already running when the page updates carries on');
+}
+
+{ // Profile and Settings
+  const t = await boot({ workouts: [past()], storage: { 'p2o.web.tab': 'profile' } });
+  await t.tap('open-gods'); assert.match(t.sheet(), /Choose Your Path/); await t.tap('path', 'finesse'); await t.tap('god', 'hermes');
+  assert.equal(t.srv.player.god, 'hermes'); assert.ok(t.$('#modal').hidden); assert.match(t.app(), /Path of Finesse/); assert.match(t.$('#toast').textContent, /You walk with Hermes/);
+  await t.tab('settings');
+  await t.tap('theme', 'light'); assert.equal(t.srv.player.theme, 'light'); assert.equal(t.w.document.body.className, 'theme-light');
+  await t.change(t.$('#bgSel'), 'banded'); assert.match(t.$('#bg').style.backgroundImage, /bg-general-banded-light/);
+  await t.change(t.$('[data-k=calves]'), false); await t.tab('log');
+  assert.ok(!t.$$('.muscle').some((m) => /^Calves/.test(m.textContent))); assert.equal(t.$$('.muscle').length, R.MUSCLES.length - 1);
+  await t.tab('settings'); await t.change(t.$('[data-k=calves]'), true); await t.tab('log'); assert.equal(t.$$('.muscle').length, R.MUSCLES.length);
+  await t.tab('settings'); t.$('input[name=name]').value = 'x'; await t.change(t.$('input[name=name]'), 'x');
+  t.$('form[data-form=name]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick();
+  assert.match(t.$('#toast').textContent, /2 to 20/); assert.equal(t.srv.player.display_name, 'Frankie');
+  ok('god, theme, background, hidden muscles and name checks work');
+
+  const all = await boot({ storage: { 'p2o.web.hidden': R.MUSCLES.map((m) => m.k) } });
+  assert.match(all.app(), /All muscle groups are hidden/); await all.tap('walk'); assert.equal(all.$$('[data-act=live-next]').length, 0);
+  ok('hiding every muscle leaves a note instead of an empty panel');
+}
+
+{ // welcome
+  const t = await boot({ player: { welcomed: false } });
+  assert.match(t.app(), /Every workout you log earns XP/); assert.match(t.app(), /A note on money/);
+  await t.click(t.btn('Next')); await t.tap('path', 'might'); await t.tap('god', 'athena'); assert.equal(t.srv.player.god, 'athena'); assert.match(t.app(), /Choose Your Path/, 'stays on the page');
+  await t.click(t.btn('Next')); await t.click(t.btn('Begin the climb')); await t.tick();
+  assert.equal(t.srv.player.welcomed, true); assert.ok(t.$('.tabs'));
+  const seen = await boot({ player: { welcomed: false }, workouts: [past()] }); assert.ok(seen.$('.tabs'), 'someone who already plays goes straight in');
+  ok('new players get the three welcome pages once');
+}
+
+{ // everything from the server is shown as text
+  const evil = '<img src=x onerror=alert(1)>';
+  const t = await boot({ player: { display_name: evil, title: evil, tz: evil && 'America/New_York' }, workouts: [past({ exercise: evil })] });
+  for (const k of ['log', 'profile', 'settings']) { await t.tab(k); assert.ok(!t.$('img[src=x]'), k); }
+  ok('names from the server are shown as text, not HTML');
+}
 
 // Both sides / One side, against today's server and the server after the side change
 for (const storesSide of [false, true]) {
   const t = await boot({ storesSide });
-  const sideBtn = (v) => t.$(`[data-act=side][data-v=${v}]`);
-  const pressed = (v) => sideBtn(v).getAttribute('aria-pressed') === 'true';
-  const text = () => t.$('#app').textContent;
-  await t.click(t.$('[data-tab=log]'));
-  await t.click(t.btn('Add activity'));
-  await t.change(t.$('select[data-f=area]'), 'lower');
-  await t.change(t.$('select[data-f=exercise]'), 'Leg press');
-  assert.ok(pressed('both'), 'starts on both sides');
-  await t.change(t.$('select[data-f=activity]'), 'Free weights'); // Squat
-  assert.ok(!sideBtn('one'), 'no switch on exercises that need both sides');
-  await t.change(t.$('select[data-f=activity]'), 'Machines');
-  await t.click(sideBtn('one'));
-  assert.ok(pressed('one') && !pressed('both')); assert.match(text(), /each side does/);
-  await t.change(t.$('input[data-f=weight][data-j="0"]'), '70');
-  assert.ok(pressed('one'), 'the choice survives editing a set');
-  await t.click(t.btn('Save')); await t.tick();
-  const sent = t.srv.calls.filter((c) => c.action === 'log').pop();
-  assert.equal(sent.entries[0].side, 'one');
-  assert.match(text(), /Leg press · 1×10 @ 70 lb each side/);
-  const note = /saved on this device only/.test(t.$('#toast').textContent);
-  const kept = JSON.parse(t.w.localStorage.getItem('p2o.web.sides') || '{}');
-  assert.equal(note, !storesSide); assert.deepEqual(Object.values(kept), storesSide ? [] : ['one']);
+  const pressed = (act, v) => t.act(act, v).getAttribute('aria-pressed') === 'true';
+  await t.tap('open-log'); await t.tap('area', 'lower'); await t.tap('activity', 'Free weights'); await t.tap('exercise', 'Squat');
+  assert.ok(!t.act('side', 'one'), 'no switch on exercises that need both sides');
+  await t.tap('activity', 'Machines'); await t.tap('exercise', 'Leg press'); assert.ok(pressed('side', 'both'));
+  await t.tap('side', 'one'); assert.match(t.sheet(), /each side does/);
+  await t.change(t.$('input[data-set=weight]'), '70'); await t.tap('save-log');
+  assert.equal(t.last('log').entries[0].side, 'one'); assert.match(t.app(), /Leg press · 1×10 @ 70 lb each side/);
+  assert.equal(/saved on this device only/.test(t.$('#toast').textContent), !storesSide);
+  assert.deepEqual(Object.values(t.stored('p2o.web.sides') || {}), storesSide ? [] : ['one']);
 
-  // Walk the Path starts on one side now, and flipping goes back to both sides without the one-side weight
-  await t.click(t.$('[data-tab=walk]'));
-  await t.click(t.btn('Start a session'));
-  await t.click(t.btn('Pick another exercise'));
-  await t.change(t.$('select[data-f=area]'), 'lower');
-  assert.equal(t.$('select[data-f=exercise]').value, 'Leg press');
-  assert.ok(pressed('one')); assert.equal(t.$('input[data-f=weight]').value, '70');
-  await t.click(sideBtn('both'));
-  assert.equal(t.$('input[data-f=weight]').value, '0');
-  await t.click(sideBtn('one'));
-  assert.equal(t.$('input[data-f=weight]').value, '70'); assert.match(text(), /Last time .*70 lb each side/);
-  await t.click(t.btn('Done with this exercise'));
-  assert.match(text(), /1×10 @ 70 lb each side/);
-  await t.click(t.btn('Finish and save')); await t.tick();
-  assert.equal(t.srv.calls.filter((c) => c.action === 'log').pop().entries[0].side, 'one');
-  assert.equal((text().match(/each side/g) || []).length, 2, 'both workouts read "each side" on Home');
-
-  // Deleting forgets what this device kept
-  const n = Object.keys(JSON.parse(t.w.localStorage.getItem('p2o.web.sides') || '{}')).length;
-  await t.click(t.$('[data-act=delete]')); assert.match(t.$('#modal').textContent, /each side/); await t.confirmYes(); await t.tick();
-  assert.equal(Object.keys(JSON.parse(t.w.localStorage.getItem('p2o.web.sides') || '{}')).length, storesSide ? 0 : n - 1);
-  ok(`the one-side switch works in the log and Walk the Path (server ${storesSide ? 'stores' : 'ignores'} the side)`);
+  await t.tap('walk'); await t.tap('live-area', 'lower'); await t.tap('live-activity', 'Machines'); await t.tap('live-exercise', 'Leg press');
+  assert.ok(pressed('live-side', 'one')); assert.equal(t.$$('.sv')[1].textContent, '70');
+  await t.tap('live-side', 'both'); assert.equal(t.$$('.sv')[1].textContent, '0', 'the one-side weight doesn’t carry over');
+  await t.tap('live-side', 'one'); assert.equal(t.$$('.sv')[1].textContent, '70');
+  await t.tap('live-set'); await t.click(t.btn('Workout Complete!')); await t.tap('live-bank');
+  assert.equal(t.last('log').entries[0].side, 'one'); assert.equal((t.app().match(/each side/g) || []).length, 2);
+  const n = Object.keys(t.stored('p2o.web.sides') || {}).length;
+  await t.tap('delete'); assert.match(t.sheet(), /each side/); await t.click(t.$('#modal [data-m=yes]')); await t.tick();
+  assert.equal(Object.keys(t.stored('p2o.web.sides') || {}).length, storesSide ? 0 : n - 1);
+  ok(`the one-side switch works in + Log and Walk the Path (server ${storesSide ? 'stores' : 'ignores'} the side)`);
 }
 
 console.log(`\n${passed} UI checks passed`);
+process.exit(0);

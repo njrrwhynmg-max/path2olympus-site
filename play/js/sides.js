@@ -30,20 +30,24 @@ const sameSets = (a, b) => JSON.stringify((a || []).map((s) => [s.r, s.w || 0]))
 const sameEntry = (w, e) => w.area === e.area && w.activity === e.activity && w.exercise === e.exercise && w.sets === e.sets
   && w.reps === e.reps && (w.weight || 0) === (e.weight || 0) && w.effort === e.effort && sameSets(w.setList, e.setList);
 
-// After a save: the one-side workouts the server didn't store a side for, as { workoutId: 'one' }.
-// The reply doesn't say which saved workout is which entry, so they're matched by content: workouts that are new
-// since `before` first, then the newest others that day (a retry after a dropped connection adds nothing new).
-export function unsavedSides(before, after, entries, day, live) {
+// Which saved workout is which entry, as [entry's place in the list, workout] pairs. The server's reply doesn't say,
+// so they're matched by content: workouts that are new since `before` first, then the newest others that day
+// (a retry after a dropped connection adds nothing new).
+export function matchSaved(before, after, entries, day, live) {
   const had = new Set(before.map((w) => w.id));
   const byAge = (a, b) => (a.t || 0) - (b.t || 0);
   const day1 = after.filter((w) => w.date === day && (!live || w.live === live));
   const pool = [...day1.filter((w) => !had.has(w.id)).sort(byAge), ...day1.filter((w) => had.has(w.id)).sort(byAge).reverse()];
-  const out = {};
-  for (const e of entries) {
+  const out = [];
+  entries.forEach((e, i) => {
     const at = pool.findIndex((w) => sameEntry(w, e));
-    if (at < 0) continue;
-    const [w] = pool.splice(at, 1);
-    if (e.side === 'one' && w.side === undefined) out[w.id] = 'one';
-  }
+    if (at >= 0) out.push([i, pool.splice(at, 1)[0]]);
+  });
+  return out;
+}
+// After a save: the one-side workouts the server didn't store a side for, as { workoutId: 'one' }.
+export function unsavedSides(before, after, entries, day, live) {
+  const out = {};
+  for (const [i, w] of matchSaved(before, after, entries, day, live)) if (entries[i].side === 'one' && w.side === undefined) out[w.id] = 'one';
   return out;
 }

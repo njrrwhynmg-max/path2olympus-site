@@ -2,24 +2,43 @@
 
 A web version of the game, open to anyone with the link. It's a static page: no build step, no server of its own.
 Every action goes to the Supabase `game` function, the same one the iPhone app uses, so one account
-shows the same progress on the web and on iPhone. The page keeps no progress itself; it only stores the
-sign-in session, an unfinished Walk the Path session and the background choice in the browser.
+shows on the web what the server has. The page keeps no progress itself. The browser only stores the sign-in session,
+an unfinished Walk the Path session, and the things the server has no place for yet: the background, hidden muscles,
+one-side choices and the difficulty of each set (the list is at the top of `js/app.js`).
 
 ## Files
 
 | Path | What it is |
 | --- | --- |
-| `index.html`, `css/app.css` | The page and its look: one screen per tab, only lists scroll |
-| `js/app.js` | The screens and actions |
+| `index.html`, `css/app.css` | The page and its look, with the iPhone app's colors, type and spacing for dark and light |
+| `js/app.js` | State, actions and the sign-in screen |
+| `js/screens.js` | Every other screen, as HTML |
+| `js/live.js` | Walk the Path: a session in progress, set by set (tested) |
+| `js/look.js` | God badges, card colors and icons |
 | `js/model.js` | Pure helpers between the server's replies and the screens (tested) |
 | `js/sides.js` | The Both sides / One side switch: which exercises have it, and keeping the choice until the server stores it |
-| `js/decay.js` | Muscle decay colors: green 0 to 4 days, fade from 5, gold 6, amber 8, red 10, never trained red |
+| `js/decay.js` | Muscle decay colors, one set for dark and one for light: green 0 to 4 days, fade from 5, gold 6, amber 8, red 10, never trained red |
 | `js/api.js`, `js/config.js` | Sign-in and calls to the game function. The key in `config.js` is Supabase's publishable key, meant for client apps |
 | `js/rules.mjs` | An exact copy of the server's `rules.mjs` (RULES_VERSION 2). Never edit it here |
 | `vendor/supabase.js` | `@supabase/supabase-js` 2.121.0, bundled with esbuild 0.28.2 |
 | `img/` | App icon sizes and the four free general marble backgrounds |
-| `test/` | Logic tests: `npm test` (Node 22) |
+| `test/` | Logic tests: `npm test` (Node 22). Screen checks: `npm install`, then `npm run test:ui` |
 | `tools/check-rules.mjs` | Checks that `js/rules.mjs` matches a copy of the server's file |
+
+## Matching the iPhone app
+
+The iPhone app (build 3) is the model: five tabs (Profile, Shop, Log, Social, Settings) that open on Log, a pinned
+Walk the Path button with + Log beside it, and Walk the Path as a full screen with one set at a time. Its colors, type,
+wording and steps come from the app. These panels follow the original game page instead, because their iPhone screens
+haven't been compared yet: the character card, Devotion, Shop, the season cards, Your look, Choose Your Path, the
++ Log sheet, Quests, Delete, and the second and third welcome pages.
+
+On purpose, the web differs here: the Both sides / One side switch (the app doesn't have it yet), "Match device"
+instead of "Match phone", brighter blue text buttons on the dark theme, the workout log scrolling inside its own box,
+and the name, time zone and sign-out controls in Settings.
+
+Walk the Path starts on this device and tells the server right after, trying again if there is no signal. The +10% live
+bonus counts from when the server heard. A finished session is saved to the day it began.
 
 ## Keeping the rules in step
 
@@ -30,7 +49,7 @@ stops logging and asks for a refresh when the numbers differ.
 
 ## Both sides / One side
 
-Exercises that can be done one side at a time show a switch under the exercise picker, in Log and in Walk the Path.
+Exercises that can be done one side at a time show a switch in + Log and in Walk the Path.
 One side means the reps and weight are what each side did, and doing both sides once is one set. XP doesn't change.
 The list lives in `js/sides.js`, not `rules.mjs`, so the rules copy still matches the server's.
 
@@ -54,6 +73,7 @@ The page then remembers one-side workouts in this browser (`p2o.web.sides`), say
 
 ## Not in this version
 
-God backgrounds and the shop (the server has no background items yet), the last set's difficulty
-(the server stores one difficulty per exercise), recovery activities (the database has no recovery area),
-group workouts, Apple Watch and Health data, and working offline.
+From the iPhone app: the progress chart, the Pantheon, friends and Phalanx cards, training with someone, weight
+tracking, export, Apple Watch and Health data. Recovery activities (the database has no recovery area). God
+backgrounds and the shop (closed, and the server has no background items yet). Working offline, apart from a Walk the
+Path session in progress.

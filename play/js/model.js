@@ -71,10 +71,13 @@ export function previewXp(drafts, view, day, opts = {}) {
 const timesLogged = (workouts, exercise) => workouts.filter((w) => w.exercise === exercise && w.sets)
   .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.t || 0) - (a.t || 0)));
 
+// The last workout of this exercise. With a side, only workouts done that way count,
+// so one-side numbers never mix with both-side ones.
+export const lastWorkoutFor = (workouts, exercise, side) => timesLogged(workouts, exercise).find((x) => !side || sideOf(x) === side) || null;
+
 // The last time this exercise was logged: its sets, to start a new entry from.
-// With a side, only workouts done that way count, so one-side numbers never mix with both-side ones.
 export function lastSetsFor(workouts, exercise, side) {
-  const w = timesLogged(workouts, exercise).find((x) => !side || sideOf(x) === side);
+  const w = lastWorkoutFor(workouts, exercise, side);
   if (!w) return null;
   const setList = w.setList && w.setList.length ? w.setList.map((s) => ({ r: s.r, w: s.w || 0 }))
     : Array.from({ length: w.sets }, () => ({ r: w.reps, w: w.weight || 0 }));
@@ -106,17 +109,6 @@ export function switchSide(d, side, workouts) {
 // How a workout reads in lists: the shared label, plus "each side" for one-side work.
 export const workoutLabel = (w) => R.actLabel(w) + (w.side === 'one' ? ' each side' : '');
 
-// Days the log form lets you pick: today and the 7 before it, with the late-logging note for each.
-export function dayChoices(today, count = 8) {
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const k = R.kd(R.dn(today) - i);
-    const f = R.lateFactor(k, today);
-    out.push({ key: k, label: i === 0 ? 'Today' : i === 1 ? 'Yesterday' : fmtDay(k), note: R.lateLabel(f) });
-  }
-  return out;
-}
-
 // "Mon, Dec 21" for a date key.
 export const fmtDay = (k) => new Date(R.dn(k) * 864e5).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -138,10 +130,4 @@ export function upNext(rotation, doneExercises = [], n = 3) {
     if (out.length >= n) break;
   }
   return out;
-}
-
-// The area an exercise belongs to, for Walk the Path picks.
-export function areaForExercise(exercise) {
-  for (const a of WEB_AREAS) for (const act of R.SET_ACTS) if (((R.EXERCISES[a] || {})[act] || []).includes(exercise)) return { area: a, activity: act };
-  return null;
 }
