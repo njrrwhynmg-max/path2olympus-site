@@ -1,7 +1,7 @@
 /* Path to Olympus web beta, drawn like the iPhone app (build 3): its colors, type and spacing.
    Each tab is one page under a fixed tab bar. The workout log scrolls inside its own box, so no page grows without end. */
 :root{
-  --serif:ui-serif,"New York",Georgia,"Times New Roman",serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --serif:ui-serif,"New York",Palatino,"Palatino Linotype","Noto Serif","Times New Roman",serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --tabbar:60px;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
   font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
 }
@@ -130,6 +130,7 @@ input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);b
 select.plain{background:none;border:0;color:var(--accent);font-size:17px;text-align:right}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--seg);border-radius:999px;padding:2px}
 .seg button{border:0;background:none;border-radius:999px;min-height:36px;padding:6px 4px;font-size:14px;font-weight:500}
+.equip .seg{grid-auto-columns:auto}.equip .seg button{white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--seg-on);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .pills{display:flex;gap:7px;flex-wrap:wrap}
 .pills button{border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:8px 13px;font-size:14px;font-weight:600}
