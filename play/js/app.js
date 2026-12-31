@@ -130,6 +130,7 @@ function signinScreen() {
         <p class="small muted">We sent a code to ${esc(si.email)}. Enter it here, or open the link in that email on this device.</p>
         <label>Code<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" required></label>
         <button class="primary wide" ${S.busy ? 'disabled' : ''}>Sign in</button>
+        <button type="button" class="link" data-act="resend">Send a new code</button>
         <button type="button" class="link" data-act="back-email">Use a different email</button>
       </form>`;
   const apple = `<button class="${EMAIL_SIGNIN ? '' : 'primary '}wide" data-act="apple" ${S.busy ? 'disabled' : ''}>Sign in with Apple</button>`;
@@ -269,6 +270,7 @@ const profile = (patch) => run(async () => { take(await game('profile', patch));
 const ACTIONS = {
   reload: () => run(loadState),
   'back-email': () => { S.signin.step = 'email'; render(); },
+  resend: () => run(async () => { await sendCode(S.signin.email); toast('A new code is on its way. Use the newest email.'); }),
   apple: () => run(signInWithApple),
   signout: async () => { await signOut(); S.view = null; S.session = null; render(); },
   close: closeSheet,
