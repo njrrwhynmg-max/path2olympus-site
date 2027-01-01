@@ -8,16 +8,34 @@ const num = (s) => +s.replace(/[^\d]/g, '');
 const daysAgo = (n) => R.kd(R.dn(R.todayIn('America/New_York')) - n);
 const past = (o) => ({ id: 'old', date: daysAgo(2), area: 'lower', activity: 'Machines', exercise: 'Leg press', sets: 3, reps: 12, weight: 140, min: 9, effort: 4, god: 'zeus', xp: 20, dev: 0, t: 1, ok: [], ...o });
 
-{ // sign-in: Apple only for now
+{ // sign-in: emailed code beside Apple
+  globalThis.__otpSent = 0;
   const t = await boot({ signedIn: false });
-  assert.ok(!t.$('form[data-form=email]'), 'no email form while email sign-in is off');
-  const apple = t.btn('Sign in with Apple'); assert.ok(apple);
+  assert.ok(t.$('form[data-form=email]'), 'email form shows');
+  const apple = t.btn('Sign in with Apple'); assert.ok(apple, 'Apple still shows');
   await t.click(apple);
   assert.equal(globalThis.__oauth.provider, 'apple');
   assert.equal(globalThis.__oauth.options.redirectTo, 'https://path2olympus.com/play/');
-  assert.equal(t.srv.calls.length, 0, 'nothing is sent to the game server before sign-in');
   assert.ok(t.w.document.body.classList.contains('out'), 'the sign-in screen keeps its own look');
-  ok('the sign-in screen offers Sign in with Apple only, returning to /play/');
+  t.$('input[name=email]').value = 'tester@example.com';
+  t.$('form[data-form=email]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick(); await t.tick();
+  assert.equal(globalThis.__otp.email, 'tester@example.com'); assert.equal(globalThis.__otp.options.shouldCreateUser, true);
+  assert.equal(globalThis.__otp.options.emailRedirectTo, 'https://path2olympus.com/play/');
+  assert.ok(t.$('form[data-form=code]'), 'code screen shows');
+  // a wrong or expired code keeps you on the code screen with a message
+  t.$('input[name=code]').value = '000000';
+  t.$('form[data-form=code]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick(); await t.tick();
+  assert.ok(t.$('form[data-form=code]'), 'still on the code screen');
+  assert.match(t.$('#toast').textContent, /didn’t work/);
+  // ask for a second code
+  await t.click(t.btn('Send a new code'));
+  assert.equal(globalThis.__otpSent, 2); assert.match(t.$('#toast').textContent, /newest email/);
+  // the right code signs in
+  t.$('input[name=code]').value = '123456';
+  t.$('form[data-form=code]').dispatchEvent(new t.w.Event('submit', { bubbles: true, cancelable: true })); await t.tick(); await t.tick(); await t.tick();
+  assert.equal(globalThis.__verify.type, 'email'); assert.equal(globalThis.__verify.email, 'tester@example.com');
+  assert.ok(t.srv.calls.some((c) => c.action === 'state'), 'account loads after the code');
+  ok('email sign-in: code sent, wrong code refused, new code sent, right code signs in; Apple still offered');
 }
 
 { // the five tabs

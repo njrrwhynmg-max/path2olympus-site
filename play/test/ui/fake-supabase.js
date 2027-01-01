@@ -3,8 +3,12 @@ export function createClient() {
   const subs = [];
   return { auth: {
     getSession: async () => ({ data: { session } }),
-    signInWithOtp: async (o) => { globalThis.__otp = o; return { error: null }; },
-    verifyOtp: async (o) => { globalThis.__verify = o; session = { access_token: 'test-token' }; subs.forEach((f) => f('SIGNED_IN', session)); return { error: null }; },
+    signInWithOtp: async (o) => { globalThis.__otp = o; globalThis.__otpSent = (globalThis.__otpSent || 0) + 1; return { error: null }; },
+    verifyOtp: async (o) => {
+      globalThis.__verify = o;
+      if (o.token === '000000') return { error: { message: 'Token has expired or is invalid', status: 403 } };
+      session = { access_token: 'test-token' }; subs.forEach((f) => f('SIGNED_IN', session)); return { error: null };
+    },
     signInWithOAuth: async (o) => { globalThis.__oauth = o; return { error: null }; },
     signOut: async () => { session = null; subs.forEach((f) => f('SIGNED_OUT', null)); },
     onAuthStateChange: (f) => { subs.push(f); return { data: { subscription: { unsubscribe() {} } } }; },
