@@ -24,6 +24,7 @@ one-side choices and the difficulty of each set (the list is at the top of `js/a
 | `img/` | App icon sizes and the four free general marble backgrounds |
 | `test/` | Logic tests: `npm test` (Node 22). Screen checks: `npm install`, then `npm run test:ui` |
 | `tools/check-rules.mjs` | Checks that `js/rules.mjs` matches a copy of the server's file |
+| `js/update.js`, `js/version.js`, `version.json`, `tools/stamp-version.mjs` | Loading new versions by themselves (see New versions) |
 
 ## Matching the iPhone app
 
@@ -39,6 +40,19 @@ and the name, time zone and sign-out controls in Settings.
 
 Walk the Path starts on this device and tells the server right after, trying again if there is no signal. The +10% live
 bonus counts from when the server heard. A finished session is saved to the day it began.
+
+## New versions
+
+Before each publish, run `node tools/stamp-version.mjs`. It gives the page a new version and writes it to
+`js/version.js`, `version.json` and `index.html`, where every script (through the import map) and the stylesheet get
+`?v=<version>` on their address, so a reload can never mix files from two versions.
+
+An open page looks at `version.json` when it opens, when it comes back into view, and every 10 minutes
+(`js/update.js`). When a new version is online it reloads at `?v=<new version>`, but only when nothing would be lost:
+not during a save, with a sheet or question open, with Walk the Path on screen, on the code step, with something
+typed, or while a sign-in is coming back from Apple. Right after opening it reloads at once if nothing has been
+tapped yet; otherwise it waits until the page comes back into view. It tries once per version, so it can't loop, and
+does nothing offline. A page opened before this was added has no check, so it needs to be reopened once.
 
 ## Keeping the rules in step
 

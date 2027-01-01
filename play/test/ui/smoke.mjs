@@ -225,5 +225,59 @@ for (const storesSide of [false, true]) {
   ok(`the one-side switch works in + Log and Walk the Path (server ${storesSide ? 'stores' : 'ignores'} the side)`);
 }
 
+{ // new versions: the page reloads by itself, but only when nothing would be lost
+  const NEW = 'next-version', AT = '/play/?v=next-version';
+  const view = async (t) => { // the player leaves the page and comes back a minute later
+    const real = Date.now; Date.now = () => real() + 61_000;
+    for (const h of [true, false]) { Object.defineProperty(t.w.document, 'hidden', { configurable: true, get: () => h }); t.w.document.dispatchEvent(new t.w.Event('visibilitychange')); }
+    await t.tick(); await t.tick(); Date.now = real;
+  };
+  const touch = (t) => t.w.document.dispatchEvent(new t.w.Event('pointerdown'));
+
+  let t = await boot();
+  assert.equal(t.srv.versionChecks, 1, 'looks once on opening'); assert.deepEqual(t.reloads, []);
+  ok('same version online: the page stays as it is');
+
+  t = await boot({ site: { version: NEW } });
+  assert.deepEqual(t.reloads, [AT], 'just opened and untouched: reloads at once, at the new version’s own address');
+  assert.equal(t.w.sessionStorage.getItem('p2o.web.update-tried'), NEW);
+  ok('new version found right after opening: reloads straight away');
+
+  t = await boot(); touch(t); t.srv.site = { version: NEW }; await view(t);
+  assert.deepEqual(t.reloads, [AT], 'after taps, it waits for the page to come back into view');
+  ok('new version found while idle: reloads when the page comes back into view');
+
+  t = await boot(); await t.tap('walk'); touch(t); t.srv.site = { version: NEW }; await view(t);
+  assert.deepEqual(t.reloads, [], 'not while Walk the Path is on screen'); assert.ok(t.stored('p2o.web.live'));
+  await t.tap('live-min'); await view(t);
+  assert.deepEqual(t.reloads, [AT], 'once Walk the Path is put away; the session is kept in this browser'); assert.ok(t.stored('p2o.web.live'));
+  ok('new version found during Walk the Path: waits until it’s put away, and the session is kept');
+
+  t = await boot(); await t.tap('open-log'); await t.tap('activity', 'Walk'); touch(t); t.srv.site = { version: NEW }; await view(t);
+  assert.deepEqual(t.reloads, [], 'not with + Log open'); assert.ok(!t.$('#modal').hidden);
+  await t.tap('close'); await view(t); assert.deepEqual(t.reloads, [AT]);
+  ok('new version found with + Log open: waits until it’s closed');
+
+  t = await boot({ signedIn: false }); t.$('input[name=email]').value = 'tester@example.com'; await t.click(t.btn('Email me a sign-in code'));
+  assert.ok(t.$('form[data-form=code]')); t.srv.site = { version: NEW }; await view(t);
+  assert.deepEqual(t.reloads, [], 'not on the code step'); assert.ok(t.$('form[data-form=code]'), 'the code step is still there');
+  await t.tap('back-email'); await view(t); assert.deepEqual(t.reloads, [], 'not with an email typed in the box');
+  t.$('input[name=email]').value = ''; await view(t); assert.deepEqual(t.reloads, [AT]);
+  ok('new version found on the code step or with an email typed: waits');
+
+  t = await boot({ signedIn: false, url: 'https://path2olympus.com/play/?code=abc', site: { version: NEW } });
+  assert.deepEqual(t.reloads, [], 'not while an Apple sign-in is on its way back');
+  ok('new version found during a sign-in coming back from Apple: waits');
+
+  t = await boot({ site: 'down' }); await view(t);
+  assert.deepEqual(t.reloads, []); assert.ok(t.srv.versionChecks >= 2); assert.match(t.app(), /Walk the Path/, 'the page still works');
+  ok('offline, or version.json can’t be read: nothing happens');
+
+  t = await boot({ url: `https://path2olympus.com${AT}`, session: { 'p2o.web.update-tried': NEW }, site: { version: NEW } });
+  await view(t); assert.deepEqual(t.reloads, [], 'one try per version: an old copy from the host can’t cause a reload loop');
+  assert.equal(t.w.location.search, '', 'the ?v= comes off the address');
+  ok('no reload loop when the host still serves the old page');
+}
+
 console.log(`\n${passed} UI checks passed`);
 process.exit(0);
