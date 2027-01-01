@@ -36,6 +36,11 @@ const past = (o) => ({ id: 'old', date: daysAgo(2), area: 'lower', activity: 'Ma
   assert.equal(globalThis.__verify.type, 'email'); assert.equal(globalThis.__verify.email, 'tester@example.com');
   assert.ok(t.srv.calls.some((c) => c.action === 'state'), 'account loads after the code');
   ok('email sign-in: code sent, wrong code refused, new code sent, right code signs in; Apple still offered');
+  // signing out starts over: the email step, nothing left in the box, and no new email sent
+  await t.tab('settings'); await t.tap('signout'); await t.tick();
+  assert.ok(t.$('form[data-form=email]'), 'back on the email step'); assert.ok(!t.$('form[data-form=code]'), 'no old code step');
+  assert.equal(t.$('input[name=email]').value, ''); assert.equal(globalThis.__otpSent, 2);
+  ok('signing out goes back to the first sign-in screen with an empty email box');
 }
 
 { // the five tabs

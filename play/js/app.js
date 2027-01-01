@@ -60,11 +60,14 @@ function keepExtras(reply, entries, day, live) {
 }
 const savedToast = (before, xp, lead = '') => (S.view.st.lv.L > before ? `${lead}You ascend to level ${S.view.st.lv.L}` : `${lead}+${n0(xp)} XP`);
 
+// Signed out, by choice or by the server: forget the account and any code step, so sign-in starts over with an empty email box.
+function forgetSession() { S.view = null; S.session = null; S.signin = { step: 'email', email: '' }; }
+
 async function run(fn) {
   if (S.busy) return;
   S.busy = true; render();
   try { await fn(); } catch (e) {
-    if (e instanceof ApiError && e.status === 401) { await signOut(); S.view = null; S.session = null; }
+    if (e instanceof ApiError && e.status === 401) { await signOut(); forgetSession(); }
     toast(e.message || 'Something went wrong');
   } finally { S.busy = false; render(); }
 }
@@ -272,7 +275,7 @@ const ACTIONS = {
   'back-email': () => { S.signin.step = 'email'; render(); },
   resend: () => run(async () => { await sendCode(S.signin.email); toast('A new code is on its way. Use the newest email.'); }),
   apple: () => run(signInWithApple),
-  signout: async () => { await signOut(); S.view = null; S.session = null; render(); },
+  signout: async () => { await signOut(); forgetSession(); render(); },
   close: closeSheet,
   // Profile and Settings
   'open-gods': () => { S.sheet = { k: 'gods', path: '' }; render(); },
@@ -383,7 +386,7 @@ async function start() {
   onAuth((session) => {
     const was = !!S.session; S.session = session;
     if (session && !was && !S.view && !S.busy) run(loadState);
-    if (!session) { S.view = null; render(); }
+    if (!session) { if (was) forgetSession(); S.view = null; render(); }
   });
   if (S.session) await run(loadState); else render();
 }
