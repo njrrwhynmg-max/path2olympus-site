@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import * as R from '../../js/rules.mjs';
+import { VERSION } from '../../js/version.js';
 
 const HERE = import.meta.dirname, PLAY = path.resolve(HERE, '../..');
 // HAPPY_DOM can point to a copy installed somewhere else.
@@ -25,19 +26,27 @@ globalThis.setInterval = (...a) => { const t = realInterval(...a); timers.push(t
 
 // storesSide: false is today's server, which ignores an entry's side. true is the server after the side change.
 // storage: what this browser already kept. player, workouts: what the server already has. offline: calls that fail.
-export async function boot({ signedIn = true, storesSide = false, storage = {}, player = {}, workouts = [], offline = [] } = {}) {
+// site: the version.json the host serves ({ version } or 'down' when it can't be read); session: what sessionStorage already holds.
+export async function boot({ signedIn = true, storesSide = false, storage = {}, player = {}, workouts = [], offline = [], site = { version: VERSION }, session = {}, url = 'https://path2olympus.com/play/' } = {}) {
   timers.forEach(clearInterval); timers = [];
-  const w = new Window({ url: 'https://path2olympus.com/play/', width: 390, height: 844 });
+  const w = new Window({ url, width: 390, height: 844 });
   w.document.write(fs.readFileSync(path.join(PLAY, 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/g, '').replace(/<link[^>]*>/g, ''));
   for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
-  Object.assign(globalThis, { window: w, document: w.document, localStorage: w.localStorage, location: w.location, FormData: w.FormData, CSS: w.CSS,
+  for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, v);
+  Object.assign(globalThis, { window: w, document: w.document, localStorage: w.localStorage, sessionStorage: w.sessionStorage, history: w.history, location: w.location, FormData: w.FormData, CSS: w.CSS,
     matchMedia: () => ({ matches: true, addEventListener() {} }), __startSession: signedIn, __oauth: undefined });
 
   const today = R.todayIn('America/New_York');
-  const srv = { player: { id: 'p1', display_name: 'Frankie', god: 'zeus', title: '', skin: 'chalk', theme: 'nero', tz: 'America/New_York', welcomed: true, ...player }, workouts: [...workouts], ledger: [], calls: [], n: 0, live: {}, offline };
+  const reloads = []; globalThis.__p2oReload = (u) => reloads.push(u);
+  const srv = { site, versionChecks: 0, player: { id: 'p1', display_name: 'Frankie', god: 'zeus', title: '', skin: 'chalk', theme: 'nero', tz: 'America/New_York', welcomed: true, ...player }, workouts: [...workouts], ledger: [], calls: [], n: 0, live: {}, offline };
   const pub = () => { const st = R.computeState({ workouts: srv.workouts, ledger: srv.ledger, godKey: srv.player.god, today }); srv.ledger.push(...st.fresh);
     return structuredClone({ player: srv.player, today, workouts: srv.workouts, ledger: srv.ledger, tags: [] }); };
   globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith('version.json?t=')) {
+      srv.versionChecks++; assert.equal(init?.cache, 'no-store');
+      if (srv.site === 'down') throw new Error('offline');
+      return { ok: true, status: 200, json: async () => structuredClone(srv.site) };
+    }
     const body = JSON.parse(init.body); srv.calls.push(body);
     assert.match(url, /\/functions\/v1\/game$/); assert.equal(init.headers.Authorization, 'Bearer test-token');
     if (srv.offline.includes(body.action)) throw new Error('offline');
@@ -80,6 +89,6 @@ export async function boot({ signedIn = true, storesSide = false, storage = {}, 
   const change = async (el, v) => { assert.ok(el, 'element to change'); if (typeof v === 'boolean') el.checked = v; else el.value = v; el.dispatchEvent(new w.Event('change', { bubbles: true })); await tick(); };
   const btn = (txt) => $$('button').find((b) => b.textContent.trim().startsWith(txt));
   const act = (name, v) => $(`[data-act="${name}"]${v === undefined ? '' : `[data-v="${v}"]`}`);
-  return { w, srv, $, $$, click, change, btn, act, tick, today, tap: (name, v) => click(act(name, v)), tab: (k) => click($(`[data-tab=${k}]`)),
+  return { w, srv, reloads, $, $$, click, change, btn, act, tick, today, tap: (name, v) => click(act(name, v)), tab: (k) => click($(`[data-tab=${k}]`)),
     app: () => $('#app').textContent, sheet: () => $('#modal').textContent, stored: (k) => JSON.parse(w.localStorage.getItem(k) || 'null'), last: (a) => srv.calls.filter((c) => c.action === a).pop() };
 }

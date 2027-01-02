@@ -7,6 +7,7 @@ import * as V from './screens.js';
 import { matchSaved, unsavedSides } from './sides.js';
 import { esc } from './look.js';
 import { EMAIL_SIGNIN, APPLE_SIGNIN } from './config.js';
+import { startUpdates } from './update.js';
 import { game, sendCode, verifyCode, signInWithApple, signOut, currentSession, onAuth, rulesMismatch, ApiError } from './api.js';
 
 const $app = document.getElementById('app');
@@ -69,7 +70,7 @@ async function run(fn) {
   try { await fn(); } catch (e) {
     if (e instanceof ApiError && e.status === 401) { await signOut(); forgetSession(); }
     toast(e.message || 'Something went wrong');
-  } finally { S.busy = false; render(); }
+  } finally { S.busy = false; render(); updates?.settle(); }
 }
 function take(reply) {
   if (rulesMismatch(reply)) S.blocked = true;
@@ -379,6 +380,19 @@ $app.addEventListener('submit', (e) => {
   }
 });
 
+// ---------- new versions ----------
+// The page reloads for a new version only when nothing on screen would be lost (see js/update.js).
+// Walk the Path in progress is kept in this browser, but its screen isn't, so a reload waits until it's closed.
+function isQuiet() {
+  if (S.busy || S.sheet || S.log || S.welcome || S.walking || $modal.onclick || !$modal.hidden) return false;
+  if (S.signin.step !== 'email' || S.nameDraft !== null) return false; // a code to enter, a name being changed
+  // anything typed, and on the sign-in screen any email in the box, even one the page filled back in
+  const typed = [...document.querySelectorAll('#app input, #app textarea')].some((el) => !/checkbox|radio/.test(el.type) && (S.session ? el.value !== el.defaultValue : el.value !== ''));
+  if (typed) return false;
+  return !/[?&](code|error)=/.test(location.search); // a sign-in on its way back
+}
+let updates = null;
+
 // ---------- start ----------
 async function start() {
   applyTheme();
@@ -388,6 +402,7 @@ async function start() {
     if (session && !was && !S.view && !S.busy) run(loadState);
     if (!session) { if (was) forgetSession(); S.view = null; render(); }
   });
-  if (S.session) await run(loadState); else render();
+  updates = startUpdates({ isQuiet });
+  if (S.session) await run(loadState); else { render(); updates.settle(); }
 }
 start();
