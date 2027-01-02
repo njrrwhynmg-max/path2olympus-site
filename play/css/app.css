@@ -31,6 +31,7 @@ a{color:var(--accent)}
 .late{font-size:13px;color:var(--warn)}
 .label{font-size:11px;font-weight:600;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
 .banner{border:1px solid var(--accent);border-radius:12px;padding:10px 12px;font-size:14px;background:var(--surface)}
+.notice{display:flex;flex-direction:column;gap:6px;border-color:var(--line)}.notice a{font-weight:600;padding:11px 0}
 .empty{border:1px dashed var(--line);border-radius:12px;padding:14px;color:var(--muted);font-size:14px;background:var(--surface)}
 .soon,.tag{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;padding:3px 7px;border-radius:6px;background:var(--sunk);color:var(--muted)}
 .tag{vertical-align:1px;margin-left:4px;white-space:nowrap}.tag.god{color:var(--accent)}

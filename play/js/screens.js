@@ -26,12 +26,21 @@ const soon = '<span class="soon">Coming soon</span>';
 // Muscles the player hid in Settings don't show up as due.
 export const shownRotation = (S) => S.view.st.rotation.filter((m) => !S.hidden.includes(m.k));
 
+// The privacy policy promises word here about big changes. For the next one, change the date and the words: it then shows
+// once more to everyone, until they close it. It sits in the page, so it covers nothing, and waits while a workout is unfinished.
+export const POLICY_DATE = '2027-01-02';
+const policyNotice = (S) => (S.policySeen === POLICY_DATE || S.live ? '' : `<section class="banner notice" aria-label="Privacy policy notice">
+    <b>Our privacy policy changed on January 2, 2027</b>
+    <p>It now covers new ways to sign in, this web version, workout start times, and what other players see on the leaderboard.</p>
+    <div class="between"><a href="/privacy.html" target="_blank" rel="noopener">Read the policy</a><button class="small-btn big" data-act="policy-close">Close</button></div></section>`);
+
 export function tabScreen(S) {
   const body = { profile, shop, log, social, settings }[S.tab](S);
   return `<main class="page ${S.tab === 'log' ? 'has-bar' : ''}" data-keep="page-${S.tab}">
     <header class="top"><img src="img/icon-180.png" alt=""><div class="wm"><small>PATH TO</small><b>OLYMPUS</b></div>
       <span class="season">Season 1 ·<br>Coming soon</span></header>
     ${S.blocked ? '<p class="banner">This page is out of date. Refresh it before logging.</p>' : ''}
+    ${policyNotice(S)}
     ${body}</main>
     ${S.tab === 'log' ? logBar(S) : ''}
     <nav class="tabs" aria-label="Main">${TABS.map(([k, l]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${ICONS[k]}<span>${l}</span></button>`).join('')}</nav>`;

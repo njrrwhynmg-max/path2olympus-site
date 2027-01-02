@@ -22,6 +22,7 @@ const TAB_KEY = 'p2o.web.tab';         // the last tab, as the app remembers it
 const HIDDEN_KEY = 'p2o.web.hidden';   // muscles hidden from the rotation: ['calves', ...]
 const SIDES_KEY = 'p2o.web.sides';     // one-side choices the server didn't store: { workoutId: 'one' }
 const EFFORTS_KEY = 'p2o.web.efforts'; // the difficulty of each set in a Walk the Path workout: { workoutId: [3, 4] }
+const POLICY_KEY = 'p2o.web.policy-seen'; // the date of the last privacy policy notice closed here
 function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; } catch { return fallback; } }
 function keep(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* still right until the page closes */ } }
 
@@ -33,6 +34,7 @@ const S = {
   log: null,        // { date, done: [draft], cur: draft } while the Log workout sheet is open
   live: read(LIVE_KEY, null), walking: false, armed: false,
   sides: read(SIDES_KEY, {}), efforts: read(EFFORTS_KEY, {}), hidden: read(HIDDEN_KEY, []),
+  policySeen: read(POLICY_KEY, ''),
   bg: localStorage.getItem(BG_KEY) === 'banded' ? 'banded' : 'soft',
 };
 
@@ -278,6 +280,7 @@ const ACTIONS = {
   apple: () => run(signInWithApple),
   signout: async () => { await signOut(); forgetSession(); render(); },
   close: closeSheet,
+  'policy-close': () => { S.policySeen = V.POLICY_DATE; keep(POLICY_KEY, S.policySeen); render(); },
   // Profile and Settings
   'open-gods': () => { S.sheet = { k: 'gods', path: '' }; render(); },
   path: (b) => { (S.welcome || S.sheet).path = b.dataset.v; render(); },

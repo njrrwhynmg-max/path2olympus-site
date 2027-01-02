@@ -51,7 +51,7 @@ const past = (o) => ({ id: 'old', date: daysAgo(2), area: 'lower', activity: 'Ma
   assert.match(t.app(), /Clocking in/); assert.match(t.app(), /Muscle rotation/); assert.match(t.app(), /Workout log1 session/);
   assert.match(t.app(), /Leg press · 3×12 @ 140 lb/); assert.match(t.app(), /Lower body · Difficulty 4 · Zeus/);
   await t.tab('profile'); assert.match(t.app(), /Frankie/); assert.match(t.app(), /LEVEL1/); assert.match(t.app(), /Might.*Endurance.*Agility.*Streak/); assert.match(t.app(), /Devotion/);
-  await t.tab('shop'); assert.match(t.app(), /The Ananipsis/); assert.equal(t.$$('.page button').length, 0, 'nothing to buy while the shop is closed');
+  await t.tab('shop'); assert.match(t.app(), /The Ananipsis/); assert.equal(t.$$('.page button:not([data-act=policy-close])').length, 0, 'nothing to buy while the shop is closed');
   await t.tab('social'); assert.match(t.app(), /The Minotaur/); assert.match(t.app(), /Season pass/);
   await t.tab('settings'); assert.match(t.app(), /Rest mode/); assert.match(t.app(), /How it works/);
   assert.equal(t.w.localStorage.getItem('p2o.web.tab'), 'settings');
@@ -277,6 +277,27 @@ for (const storesSide of [false, true]) {
   await view(t); assert.deepEqual(t.reloads, [], 'one try per version: an old copy from the host can’t cause a reload loop');
   assert.equal(t.w.location.search, '', 'the ?v= comes off the address');
   ok('no reload loop when the host still serves the old page');
+}
+
+{ // the privacy policy notice
+  const K = 'p2o.web.policy-seen', shown = (t) => !!t.$('.notice');
+  let t = await boot({ signedIn: false }); assert.ok(!shown(t), 'not on the sign-in screen');
+  t = await boot({ player: { welcomed: false } }); assert.ok(!shown(t), 'not over the welcome pages');
+  t = await boot({ storage: { 'p2o.web.live': { id: 'x', date: R.todayIn('America/New_York'), startedAt: new Date().toISOString(), done: [], cur: null } } });
+  assert.ok(!shown(t), 'not while a workout is unfinished');
+  t = await boot(); assert.ok(shown(t), 'shows on the Log tab');
+  const a = t.$('.notice a'); assert.equal(a.getAttribute('href'), '/privacy.html'); assert.equal(a.getAttribute('target'), '_blank');
+  assert.doesNotMatch(t.$('.notice').textContent, /agree|accept|consent|google/i);
+  await t.tap('walk'); assert.ok(!shown(t), 'gone while Walk the Path is on screen');
+  await t.tap('live-min'); assert.ok(!shown(t), 'still gone with the workout waiting');
+  t = await boot(); await t.tab('profile'); assert.ok(shown(t), 'it stays until closed');
+  await t.tap('open-gods'); assert.ok(t.$('#modal .sheet')); await t.tap('close');
+  await t.tap('policy-close'); assert.ok(!shown(t)); await t.tab('log'); assert.ok(!shown(t));
+  const kept = t.w.localStorage.getItem(K); assert.ok(kept);
+  t = await boot({ storage: { [K]: kept } }); assert.ok(!shown(t), 'closed for good in this browser');
+  t = await boot({ storage: { [K]: JSON.stringify('2026-01-01') } }); assert.ok(shown(t), 'a newer policy shows again');
+  t = await boot({ site: { version: 'next' } }); assert.equal(t.reloads.length, 1, 'an open notice doesn’t hold back an update');
+  ok('policy notice: shows once to signed-in players, stays out of workouts, and stays closed');
 }
 
 console.log(`\n${passed} UI checks passed`);

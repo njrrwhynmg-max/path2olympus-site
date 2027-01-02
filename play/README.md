@@ -4,7 +4,7 @@ A web version of the game, open to anyone with the link. It's a static page: no 
 Every action goes to the Supabase `game` function, the same one the iPhone app uses, so one account
 shows on the web what the server has. The page keeps no progress itself. The browser only stores the sign-in session,
 an unfinished Walk the Path session, and the things the server has no place for yet: the background, hidden muscles,
-one-side choices and the difficulty of each set (the list is at the top of `js/app.js`).
+one-side choices, the difficulty of each set and whether the privacy policy notice was closed (the list is at the top of `js/app.js`).
 
 ## Files
 
