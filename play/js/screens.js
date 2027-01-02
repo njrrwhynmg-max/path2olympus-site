@@ -30,8 +30,8 @@ export const shownRotation = (S) => S.view.st.rotation.filter((m) => !S.hidden.i
 // once more to everyone, until they close it. It sits in the page, so it covers nothing, and waits while a workout is unfinished.
 export const POLICY_DATE = '2027-01-02';
 const policyNotice = (S) => (S.policySeen === POLICY_DATE || S.live ? '' : `<section class="banner notice" aria-label="Privacy policy notice">
-    <b>Our privacy policy changed on January 2, 2027</b>
-    <p>It now covers new ways to sign in, this web version, workout start times, and what other players see on the leaderboard.</p>
+    <b>Our privacy policy changed</b>
+    <p>As of January 2, 2027, it covers new ways to sign in, this web version, workout start times, and what other players see on the leaderboard.</p>
     <div class="between"><a href="/privacy.html" target="_blank" rel="noopener">Read the policy</a><button class="small-btn big" data-act="policy-close">Close</button></div></section>`);
 
 export function tabScreen(S) {
