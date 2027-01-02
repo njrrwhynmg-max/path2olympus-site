@@ -3,6 +3,7 @@ export function createClient() {
   const subs = [];
   return { auth: {
     getSession: async () => ({ data: { session } }),
+    getUser: async () => ({ data: { user: session ? (globalThis.__user || { id: 'p1', created_at: '2026-11-05T00:00:00Z', identities: [{ provider: 'apple' }], app_metadata: { provider: 'apple' } }) : null } }),
     signInWithOtp: async (o) => { globalThis.__otp = o; globalThis.__otpSent = (globalThis.__otpSent || 0) + 1; return { error: null }; },
     verifyOtp: async (o) => {
       globalThis.__verify = o;

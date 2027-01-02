@@ -27,7 +27,8 @@ globalThis.setInterval = (...a) => { const t = realInterval(...a); timers.push(t
 // storesSide: false is today's server, which ignores an entry's side. true is the server after the side change.
 // storage: what this browser already kept. player, workouts: what the server already has. offline: calls that fail.
 // site: the version.json the host serves ({ version } or 'down' when it can't be read); session: what sessionStorage already holds.
-export async function boot({ signedIn = true, storesSide = false, storage = {}, player = {}, workouts = [], offline = [], site = { version: VERSION }, session = {}, url = 'https://path2olympus.com/play/' } = {}) {
+export async function boot({ signedIn = true, storesSide = false, storage = {}, player = {}, workouts = [], offline = [], site = { version: VERSION }, session = {}, url = 'https://path2olympus.com/play/', providers = { apple: true, google: false, email: true }, user = null } = {}) {
+  globalThis.__user = user;
   timers.forEach(clearInterval); timers = [];
   const w = new Window({ url, width: 390, height: 844 });
   w.document.write(fs.readFileSync(path.join(PLAY, 'index.html'), 'utf8').replace(/<script[^>]*><\/script>/g, '').replace(/<link[^>]*>/g, ''));
@@ -38,10 +39,14 @@ export async function boot({ signedIn = true, storesSide = false, storage = {}, 
 
   const today = R.todayIn('America/New_York');
   const reloads = []; globalThis.__p2oReload = (u) => reloads.push(u);
-  const srv = { site, versionChecks: 0, player: { id: 'p1', display_name: 'Frankie', god: 'zeus', title: '', skin: 'chalk', theme: 'nero', tz: 'America/New_York', welcomed: true, ...player }, workouts: [...workouts], ledger: [], calls: [], n: 0, live: {}, offline };
+  const srv = { site, providers, settingsCalls: 0, versionChecks: 0, player: { id: 'p1', display_name: 'Frankie', god: 'zeus', title: '', skin: 'chalk', theme: 'nero', tz: 'America/New_York', welcomed: true, ...player }, workouts: [...workouts], ledger: [], calls: [], n: 0, live: {}, offline };
   const pub = () => { const st = R.computeState({ workouts: srv.workouts, ledger: srv.ledger, godKey: srv.player.god, today }); srv.ledger.push(...st.fresh);
     return structuredClone({ player: srv.player, today, workouts: srv.workouts, ledger: srv.ledger, tags: [] }); };
   globalThis.fetch = async (url, init) => {
+    if (/\/auth\/v1\/settings$/.test(url)) { // which sign-ins Supabase has on; providers: null means it can't be read
+      srv.settingsCalls++; if (srv.providers === null) throw new Error('offline');
+      return { ok: true, status: 200, json: async () => ({ external: srv.providers }) };
+    }
     if (String(url).startsWith('version.json?t=')) {
       srv.versionChecks++; assert.equal(init?.cache, 'no-store');
       if (srv.site === 'down') throw new Error('offline');

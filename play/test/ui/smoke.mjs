@@ -300,5 +300,54 @@ for (const storesSide of [false, true]) {
   ok('policy notice: shows once to signed-in players, stays out of workouts, and stays closed');
 }
 
+{ // Sign in with Google: shows only while Supabase has Google on, beside Apple and the emailed code
+  let t = await boot({ signedIn: false });
+  assert.ok(t.$('form[data-form=email]') && t.btn('Sign in with Apple'), 'Apple and email as today');
+  assert.ok(!t.btn('Sign in with Google'), 'no Google button while Google is off');
+  assert.equal(t.$('[data-more-ways]').textContent, 'More ways to sign in are on the way.');
+  ok('with Google off in Supabase: email and Apple only, and the more-ways line');
+
+  t = await boot({ signedIn: false, providers: { apple: true, google: true, email: true } });
+  const apple = t.btn('Sign in with Apple'), google = t.btn('Sign in with Google');
+  assert.ok(apple && google && t.$('form[data-form=email]'), 'all three ways');
+  assert.ok(apple.classList.contains('btn-provider') && google.classList.contains('btn-provider'), 'Apple and Google the same size');
+  assert.ok(google.querySelector('svg.g-logo')); assert.equal(google.textContent.trim(), 'Sign in with Google');
+  await t.click(google);
+  assert.equal(globalThis.__oauth.provider, 'google'); assert.equal(globalThis.__oauth.options.redirectTo, 'https://path2olympus.com/play/');
+  assert.equal(globalThis.__oauth.options.scopes, 'openid', 'asks only for openid on top of Supabase’s email and profile');
+  assert.equal(t.srv.calls.length, 0, 'nothing goes to the game server before sign-in');
+  ok('with Google on: email, Apple and Google, and Google returns to /play/');
+
+  t = await boot({ signedIn: false, providers: null });
+  assert.ok(t.btn('Sign in with Apple') && t.$('form[data-form=email]') && !t.btn('Sign in with Google'));
+  ok('if Supabase’s sign-in settings can’t be read: Apple and email stay, Google stays hidden');
+
+  t = await boot({ signedIn: false, providers: { apple: false, google: true, email: false } });
+  assert.ok(!t.btn('Sign in with Apple') && !t.$('form[data-form=email]') && t.btn('Sign in with Google'));
+  ok('a sign-in switched off in Supabase has no button');
+
+  t = await boot({ signedIn: false, providers: { apple: true, google: true, email: true }, url: 'https://path2olympus.com/play/?error=access_denied&error_description=The+user+denied+access' });
+  await t.tick();
+  assert.match(t.$('#toast').textContent, /Sign-in was cancelled/); assert.equal(t.w.location.search, '', 'the error comes off the address');
+  assert.ok(t.btn('Sign in with Google'), 'back on the sign-in screen, ready to try again');
+  t = await boot({ signedIn: false, providers: { apple: true, google: true, email: true }, url: 'https://path2olympus.com/play/?error=server_error&error_description=Unable+to+exchange+external+code' });
+  await t.tick(); assert.match(t.$('#toast').textContent, /That sign-in didn’t work/);
+  ok('someone cancelling at Google, or Google refusing: a plain message and the sign-in screen');
+
+  const fresh = { id: 'g1', created_at: new Date(Date.now() - 60000).toISOString(), identities: [{ provider: 'google' }], app_metadata: { provider: 'google' } };
+  t = await boot({ user: fresh, player: { welcomed: true } }); await t.tick(); await t.tick();
+  assert.match(t.$('#modal').textContent, /This is a new account/); assert.match(t.$('#modal').textContent, /signed in with Google/);
+  await t.click(t.$('#modal [data-m=yes]')); await t.tick();
+  assert.ok(t.$('form[data-form=email]') && t.btn('Sign in with Apple'), 'Sign out goes back to the sign-in screen');
+  assert.equal(t.w.localStorage.getItem('p2o.web.fresh-seen.g1'), '1');
+  t = await boot({ user: fresh, player: { welcomed: true }, storage: { 'p2o.web.fresh-seen.g1': '1' } }); await t.tick(); await t.tick();
+  assert.ok(!/This is a new account/.test(t.$('#modal').textContent || ''), 'asked only once');
+  const g2 = { ...fresh, id: 'g2' };
+  t = await boot({ user: g2, player: { welcomed: true } }); await t.tick(); await t.tick();
+  await t.click(t.$('#modal [data-m=no]')); await t.tick();
+  assert.ok(t.$('#modal').hidden); assert.match(t.app(), /Walk the Path/, 'Start fresh keeps playing on the new account');
+  ok('a new, empty account made by a sign-in is asked once: Sign out or Start fresh');
+}
+
 console.log(`\n${passed} UI checks passed`);
 process.exit(0);
