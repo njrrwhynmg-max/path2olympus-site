@@ -43,7 +43,7 @@ bonus counts from when the server heard. A finished session is saved to the day 
 
 ## New versions
 
-Before each publish, run `node tools/stamp-version.mjs`. It gives the page a new version and writes it to
+**Every publish needs a new stamp:** run `node tools/stamp-version.mjs` in `play/`, then commit `index.html`, `version.json` and `js/version.js` with the change. Without a new stamp, open pages never notice the update. It gives the page a new version and writes it to
 `js/version.js`, `version.json` and `index.html`, where every script (through the import map) and the stylesheet get
 `?v=<version>` on their address, so a reload can never mix files from two versions.
 
