@@ -8,3 +8,8 @@ export const ALLOW_NEW_ACCOUNTS = true;
 // email through the project's own email sending (from admin@path2olympus.com), so it reaches any address.
 export const EMAIL_SIGNIN = true;
 export const APPLE_SIGNIN = true;
+// Sign in with Google, so people without an Apple account can play (Frank, Dec 31, 2026). The button shows only
+// while Supabase reports Google as switched on, so it never offers a sign-in that fails.
+export const GOOGLE_SIGNIN = true;
+// The line under the sign-in buttons (Frank, Dec 31: say we're looking into other ways to sign in).
+export const MORE_WAYS_LINE = 'More ways to sign in are on the way.';

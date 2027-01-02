@@ -208,3 +208,16 @@ select.plain{background:none;border:0;color:var(--accent);font-size:17px;text-al
 .signin button.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:600}
 .signin button.wide{width:100%}
 .signin button.link{background:none;border:0;color:var(--accent);padding:4px 6px;min-height:0}
+
+/* Sign-in buttons for Apple and Google: the same size, white, side by side in one stack.
+   Google: https://developers.google.com/identity/branding-guidelines (light theme: #FFFFFF fill, #747775 1px stroke,
+   #1F1F1F text, 14/20 medium, 12px before the logo, 10px after it). Apple:
+   https://developer.apple.com/design/human-interface-guidelines/sign-in-with-apple (white with outline, title about
+   43% of the button height, at least 140x30). */
+.signin .providers{gap:10px}
+.signin .btn-provider{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:44px;min-height:44px;border-radius:10px;
+  background:#FFFFFF;color:#1F1F1F;font-weight:500;padding:0 12px;cursor:pointer}
+.signin .btn-provider:disabled{opacity:.6}
+.signin .btn-google{border:1px solid #747775;font-family:"Google Sans",Roboto,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:14px;line-height:20px}
+.signin .btn-google .g-logo{flex:none;width:20px;height:20px}
+.signin .btn-apple{border:1px solid #FFFFFF;color:#000000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:19px;letter-spacing:-.01em}

@@ -6,9 +6,9 @@ import * as L from './live.js';
 import * as V from './screens.js';
 import { matchSaved, unsavedSides } from './sides.js';
 import { esc } from './look.js';
-import { EMAIL_SIGNIN, APPLE_SIGNIN } from './config.js';
 import { startUpdates } from './update.js';
-import { game, sendCode, verifyCode, signInWithApple, signOut, currentSession, onAuth, rulesMismatch, ApiError } from './api.js';
+import { game, sendCode, verifyCode, signInWithApple, signInWithGoogle, authProviders, currentUser, signOut, currentSession, onAuth, rulesMismatch, ApiError } from './api.js';
+import { signinHtml, setProviders, returnedError, withoutError, isFreshEmptyAccount, freshAccountSheet, noticeKey } from './signin.js';
 
 const $app = document.getElementById('app');
 const $toast = document.getElementById('toast');
@@ -126,30 +126,7 @@ function renderSheet() {
 const closeSheet = () => { S.sheet = null; S.log = null; render(); };
 
 function signinScreen() {
-  const si = S.signin;
-  const form = si.step === 'email'
-    ? `<form data-form="email" class="stack">
-        <label>Email<input type="email" name="email" autocomplete="email" inputmode="email" required value="${esc(si.email)}"></label>
-        <button class="primary wide" ${S.busy ? 'disabled' : ''}>Email me a sign-in code</button>
-      </form>`
-    : `<form data-form="code" class="stack">
-        <p class="small muted">We sent a code to ${esc(si.email)}. Enter it here, or open the link in that email on this device.</p>
-        <label>Code<input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6,10}" required></label>
-        <button class="primary wide" ${S.busy ? 'disabled' : ''}>Sign in</button>
-        <button type="button" class="link" data-act="resend">Send a new code</button>
-        <button type="button" class="link" data-act="back-email">Use a different email</button>
-      </form>`;
-  const apple = `<button class="${EMAIL_SIGNIN ? '' : 'primary '}wide" data-act="apple" ${S.busy ? 'disabled' : ''}>Sign in with Apple</button>`;
-  return `<div class="signin card stack">
-    <img class="logo" src="img/icon-180.png" alt="">
-    <h1 class="center">Path to Olympus</h1>
-    <p class="center muted small">Web beta · free to try</p>
-    ${EMAIL_SIGNIN ? `<p class="banner">Already play on iPhone? Sign in the same way you did there, so you land on the same account.</p>
-    ${form}${APPLE_SIGNIN ? `<div class="center muted small">or</div>${apple}` : ''}`
-    : `<p class="banner">Sign in with your Apple account. Already play on iPhone with Apple? You'll land on the same account.</p>${apple}
-    <p class="center small muted">No Apple account? Sign-in by email is coming later.</p>`}
-    <p class="center small"><a href="/support.html">Help</a> · <a href="/privacy.html">Privacy</a></p>
-  </div>`;
+  return signinHtml({ busy: S.busy, signin: S.signin, esc });
 }
 
 // ---------- a yes-or-no question ----------
@@ -175,6 +152,20 @@ async function loadState() {
   if (S.view && !S.view.player.tz && here) {
     try { take(await game('profile', { tz: here })); } catch { /* Settings still offers it */ }
   }
+  setTimeout(checkFreshAccount, 0);
+}
+
+// Ask once when a sign-in has just made a new, empty account, in case the player meant their old one.
+async function checkFreshAccount() {
+  if (!S.view) return;
+  let user = null;
+  try { user = await currentUser(); } catch { return; }
+  if (!isFreshEmptyAccount(user, S.view)) return;
+  const key = noticeKey(user);
+  if (localStorage.getItem(key)) return;
+  localStorage.setItem(key, '1');
+  if (await confirmSheet(freshAccountSheet(user, esc), 'Sign out', false, 'Start fresh')) { await signOut(); forgetSession(); }
+  render();
 }
 
 // Welcome shows once, to a player who hasn't seen it and has nothing logged. The server remembers.
@@ -278,6 +269,7 @@ const ACTIONS = {
   'back-email': () => { S.signin.step = 'email'; render(); },
   resend: () => run(async () => { await sendCode(S.signin.email); toast('A new code is on its way. Use the newest email.'); }),
   apple: () => run(signInWithApple),
+  google: () => run(signInWithGoogle),
   signout: async () => { await signOut(); forgetSession(); render(); },
   close: closeSheet,
   'policy-close': () => { S.policySeen = V.POLICY_DATE; keep(POLICY_KEY, S.policySeen); render(); },
@@ -399,7 +391,12 @@ let updates = null;
 // ---------- start ----------
 async function start() {
   applyTheme();
-  S.session = await currentSession();
+  const failed = returnedError(location.href); // a sign-in with Apple or Google that came back with an error
+  if (failed) { try { history.replaceState(history.state, '', withoutError(location.href)); } catch { /* the address keeps it */ } }
+  const [found, session] = await Promise.all([authProviders(), currentSession()]);
+  setProviders(found);
+  S.session = session;
+  if (failed && !session) setTimeout(() => toast(failed), 0);
   onAuth((session) => {
     const was = !!S.session; S.session = session;
     if (session && !was && !S.view && !S.busy) run(loadState);
